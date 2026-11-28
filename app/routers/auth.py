@@ -17,6 +17,7 @@ from app.security import (
     client_ip,
     end_session,
     hash_password,
+    is_valid_email,
     login_ip_limiter,
     login_limiter,
     normalize_email,
@@ -28,7 +29,6 @@ from app.templating import templates
 
 router = APIRouter()
 
-_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _STUDENT_NO_RE = re.compile(r"^[A-Za-z0-9-]{3,50}$")
 
 LOGIN_ERROR = "E-posta veya parola hatalı."
@@ -46,7 +46,7 @@ def _register_errors(
     # The name ends up in the watermark and PDF metadata, so control characters are rejected.
     if not 3 <= len(full_name) <= 200 or not full_name.isprintable():
         errors.append("Ad soyad 3 ile 200 karakter arasında olmalıdır.")
-    if len(email) > 255 or not _EMAIL_RE.fullmatch(email):
+    if not is_valid_email(email):
         errors.append("Geçerli bir e-posta adresi girin.")
     if not _STUDENT_NO_RE.fullmatch(student_no):
         errors.append("Öğrenci numarası 3-50 karakter olmalı; harf, rakam ve tire içerebilir.")

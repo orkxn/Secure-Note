@@ -1,5 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
-  <h1>Hoş geldiniz, {{ current_user.full_name }}</h1>
-  <p>Doküman listesi sonraki aşamalarda burada görünecek.</p>
+  <h1>Ders Notları</h1>
+  <p class="notice">İndirdiğiniz her dosya size özel işaretlenir ve indirmeniz kayıt altına alınır.
+    Dosyaları paylaşmayın.</p>
+  <form method="get" action="/" class="inline-form">
+    <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Başlık, ders veya açıklama" aria-label="Doküman ara">
+    <button type="submit">Ara</button>
+    {% if q %}<a href="/">Aramayı temizle</a>{% endif %}
+  </form>
+  {% for course, documents in courses.items() %}
+    <h2>{{ course }}</h2>
+    <ul class="doc-list">
+      {% for d in documents %}
+        <li>
+          <div>
+            <strong>{{ d.title }}</strong>
+            <div class="muted">{{ d.page_count }} sayfa · {{ d.created_at | localtime }}</div>
+            {% if d.description %}<div>{{ d.description }}</div>{% endif %}
+          </div>
+          <a class="button" href="/documents/{{ d.id }}/download">PDF indir</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">{% if q %}Aramanızla eşleşen doküman yok.{% else %}Henüz doküman yüklenmedi.{% endif %}</p>
+  {% endfor %}
 {% endblock %}

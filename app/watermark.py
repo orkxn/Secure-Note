@@ -176,6 +176,23 @@ def _write_metadata(doc: pymupdf.Document, code: str) -> None:
     )
 
 
+def _open_pdf(data: bytes) -> pymupdf.Document:
+    """Open a usable PDF, or raise WatermarkError. The caller holds _MUPDF_LOCK."""
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except (RuntimeError, ValueError) as exc:
+        raise WatermarkError("input is not a readable PDF") from exc
+    if not doc.is_pdf or doc.needs_pass or doc.page_count == 0:
+        doc.close()
+        raise WatermarkError("input is not a readable, unencrypted PDF with pages")
+    return doc
+
+
+def pdf_page_count(data: bytes) -> int:
+    with _MUPDF_LOCK, _open_pdf(data) as doc:
+        return doc.page_count
+
+
 def _stamp_pages(doc: pymupdf.Document, mark: Mark, font: pymupdf.Font) -> None:
     """Draw the layers on blank overlay pages and place those on top of the document.
 
@@ -224,15 +241,8 @@ def watermark_pdf(
         raise WatermarkError("timestamp must be timezone-aware")
     mark = _build_mark(user, download_code, timestamp)
 
-    with _MUPDF_LOCK:
-        try:
-            doc = pymupdf.open(stream=master_pdf_bytes, filetype="pdf")
-        except (RuntimeError, ValueError) as exc:
-            raise WatermarkError("input is not a readable PDF") from exc
-        with doc:
-            if not doc.is_pdf or doc.needs_pass or doc.page_count == 0:
-                raise WatermarkError("input is not a readable, unencrypted PDF with pages")
-            font = pymupdf.Font("helv")  # built in, covers Turkish characters
-            _stamp_pages(doc, mark, font)
-            _write_metadata(doc, download_code)
-            return doc.tobytes(garbage=3, deflate=True)
+    with _MUPDF_LOCK, _open_pdf(master_pdf_bytes) as doc:
+        font = pymupdf.Font("helv")  # built in, covers Turkish characters
+        _stamp_pages(doc, mark, font)
+        _write_metadata(doc, download_code)
+        return doc.tobytes(garbage=3, deflate=True)

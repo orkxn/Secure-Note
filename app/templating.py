@@ -27,3 +27,4 @@ def local_datetime(value: datetime | None) -> str:
 templates = Jinja2Templates(directory=BASE_DIR / "templates", context_processors=[_request_context])
 templates.env.globals["app_name"] = get_settings().app_name
 templates.env.filters["localtime"] = local_datetime
+templates.env.globals["max_upload_mb"] = get_settings().max_upload_mb

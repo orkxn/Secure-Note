@@ -11,8 +11,10 @@
     <a class="brand" href="/">{{ app_name }}</a>
     <nav>
       {% if current_user %}
-        {% if current_user.is_admin and current_user.is_active %}<a href="/admin/users">Kullanıcılar</a>{% endif %}
-        <span class="muted">{{ current_user.full_name }}</span>
+        {% if current_user.is_admin and current_user.is_active %}<a href="/admin/users">Kullanıcılar</a>
+          <a href="/admin/documents">Doküman yönetimi</a>
+          <a href="/admin/downloads">İndirme kayıtları</a>{% endif %}
+        <a href="/account">{{ current_user.full_name }}</a>
         <form method="post" action="/logout">
           {% include "_csrf.html" %}
           <button type="submit" class="link">Çıkış</button>

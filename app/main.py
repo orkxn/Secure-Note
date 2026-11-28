@@ -9,7 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
-from app.routers import admin, auth, documents
+from app.limits import BodySizeLimitMiddleware
+from app.routers import account, admin, auth, documents
 from app.security import CSRF_SEED_COOKIE, LoginRequired, csrf_protect, set_cookie
 from app.templating import BASE_DIR, templates
 
@@ -41,6 +42,10 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/openapi.json" if settings.debug else None,
 )
+
+
+# Added first, so the security headers below also cover its error responses.
+app.add_middleware(BodySizeLimitMiddleware)
 
 
 @app.middleware("http")
@@ -92,6 +97,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 app.include_router(auth.router)
 app.include_router(documents.router)
+app.include_router(account.router)
 app.include_router(admin.router)
 
 

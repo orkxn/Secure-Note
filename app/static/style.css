@@ -69,3 +69,14 @@ th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(
 .badge.pending { background: #fff3cd; }
 .badge.active { background: #d9f2df; }
 .badge.blocked { background: #fbdcdc; }
+
+textarea, select { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; }
+select { max-width: 100%; }
+.inline-form { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem; }
+.success { background: #d9f2df; border: 1px solid #9fd0aa; border-radius: 6px; padding: 0.6rem 0.9rem; max-width: 26rem; }
+.doc-list { list-style: none; padding: 0; margin: 0 0 1.5rem; }
+.doc-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: #fff;
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.5rem; }
+.button { display: inline-block; padding: 0.45rem 0.9rem; border-radius: 6px; background: var(--accent);
+  color: #fff; text-decoration: none; white-space: nowrap; }
+td.wrap { white-space: normal; min-width: 12rem; }

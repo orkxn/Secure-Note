@@ -22,7 +22,8 @@
       <tbody>
         {% for u in users %}
         <tr>
-          <td>{{ u.full_name }}</td>
+          <td>{{ u.full_name }}
+            {% if u.id in flagged %}<a class="badge blocked" href="/admin/downloads?user_id={{ u.id }}">Toplu indirme</a>{% endif %}</td>
           <td>{{ u.email }}</td>
           <td>{{ u.student_no or "-" }}</td>
           <td>{{ "Admin" if u.is_admin else "Kullanıcı" }}</td>

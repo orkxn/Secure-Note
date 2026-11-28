@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 import secrets
 import threading
 import time
@@ -36,6 +37,13 @@ class PasswordPolicyError(ValueError):
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+
+
+def is_valid_email(email: str) -> bool:
+    return len(email) <= 255 and _EMAIL_RE.fullmatch(email) is not None
 
 
 def validate_password(password: str) -> None:
@@ -312,6 +320,10 @@ login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 # because a whole school or dormitory may share one public address.
 login_ip_limiter = RateLimiter(limit=50, window_seconds=15 * 60)
 register_ip_limiter = RateLimiter(limit=30, window_seconds=60 * 60)
+
+
+# Current-password checks on the account page, per user (e.g. someone at an open session).
+password_check_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 
 
 def client_ip(request: Request) -> str:

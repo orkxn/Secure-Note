@@ -29,6 +29,13 @@ Testler: `pytest`
 1. `create-admin` ile ilk yöneticiyi oluşturun.
 2. Öğrenciler `/register` sayfasından kayıt olur (durum: onay bekliyor).
 3. Yönetici `/admin/users` sayfasından onaylar veya engeller.
+4. Yönetici `/admin/documents` sayfasından PDF, Word veya PowerPoint yükler; dokümanı pasife alabilir.
+5. Öğrenciler ana sayfadan arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30 indirme).
+6. Yönetici `/admin/downloads` sayfasında indirme kayıtlarını ve toplu indirme uyarılarını görür.
+7. Herkes `/account` sayfasından e-posta ve parolasını değiştirebilir.
+
+Word/PowerPoint yüklemek için LibreOffice gerekir. Docker imajında kuruludur; yerelde kurulu değilse
+yalnızca PDF yüklenebilir.
 
 Yayına almadan önce `.env` içinde `KVKK_CONTROLLER_NAME` ve `KVKK_CONTACT_EMAIL` değerlerini
 doldurun ve aydınlatma metnini ([app/templates/kvkk.html](app/templates/kvkk.html)) bir uzmana

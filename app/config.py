@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("storage")
     max_upload_mb: int = Field(default=50, gt=0)
 
+    # LibreOffice. Leave soffice_path empty to find it automatically.
+    soffice_path: str | None = None
+    conversion_timeout_seconds: int = Field(default=60, gt=0)
+
     # A session ends after this much inactivity, and in any case after session_max_days.
     session_idle_minutes: int = Field(default=480, gt=0)
     session_max_days: int = Field(default=7, gt=0)

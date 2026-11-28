@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}İndirme kayıtları · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>İndirme kayıtları</h1>
+
+  {% if flagged_users %}
+    <div class="alert" role="alert">
+      <strong>Toplu indirme uyarısı.</strong> Son 7 günde saatlik sınıra ({{ limit }}) ulaşanlar:
+      <ul>
+        {% for u in flagged_users %}
+          <li><a href="/admin/downloads?user_id={{ u.id }}">{{ u.full_name }} ({{ u.email }})</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <form method="get" action="/admin/downloads" class="inline-form">
+    <label>Kullanıcı
+      <select name="user_id">
+        <option value="">Tümü</option>
+        {% for u in users %}<option value="{{ u.id }}" {% if u.id == selected_user %}selected{% endif %}>{{ u.full_name }} ({{ u.email }})</option>{% endfor %}
+      </select>
+    </label>
+    <label>Doküman
+      <select name="document_id">
+        <option value="">Tümü</option>
+        {% for d in documents %}<option value="{{ d.id }}" {% if d.id == selected_document %}selected{% endif %}>{{ d.title }} ({{ d.course }})</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Filtrele</button>
+    <a href="/admin/downloads">Temizle</a>
+  </form>
+
+  <p class="muted">{{ total }} kayıt</p>
+  {% if downloads %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tarih</th><th>Kod</th><th>Kullanıcı</th><th>Doküman</th><th>IP</th><th>Tarayıcı</th></tr></thead>
+      <tbody>
+        {% for x in downloads %}
+        <tr>
+          <td>{{ x.created_at | localtime }}</td>
+          <td><code>{{ x.code }}</code></td>
+          <td>{{ x.user.full_name }}<br><span class="muted">{{ x.user.email }}</span>
+            {% if x.user_id in flagged %}<span class="badge blocked">Toplu indirme</span>{% endif %}</td>
+          <td class="wrap">{{ x.document.title }}</td>
+          <td>{{ x.ip_address or "-" }}</td>
+          <td class="wrap">{{ x.user_agent or "-" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if page_count > 1 %}
+    {% set base = "/admin/downloads?user_id=" ~ (selected_user or "") ~ "&document_id=" ~ (selected_document or "") %}
+    <p class="filters">
+      {% if page > 1 %}<a href="{{ base }}&page={{ page - 1 }}">← Daha yeni</a>{% endif %}
+      <span>Sayfa {{ page }} / {{ page_count }}</span>
+      {% if page < page_count %}<a href="{{ base }}&page={{ page + 1 }}">Daha eski →</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
