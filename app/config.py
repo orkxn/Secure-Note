@@ -1,0 +1,51 @@
+"""Application configuration, read from environment variables and the .env file."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_SECRETS = {"change-me", "changeme", "secret"}
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Ders Notları"
+    debug: bool = False
+
+    # Required: there is deliberately no default, the app refuses to start without it.
+    secret_key: str = Field(min_length=32)
+
+    database_url: str = "sqlite:///storage/app.db"
+    storage_dir: Path = Path("storage")
+    max_upload_mb: int = Field(default=50, gt=0)
+
+    @field_validator("secret_key")
+    @classmethod
+    def _reject_placeholder(cls, value: str) -> str:
+        if value.strip().lower() in _PLACEHOLDER_SECRETS:
+            raise ValueError("SECRET_KEY must be replaced with a long random value")
+        return value
+
+    @property
+    def originals_dir(self) -> Path:
+        return self.storage_dir / "originals"
+
+    @property
+    def masters_dir(self) -> Path:
+        return self.storage_dir / "masters"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    def ensure_storage_dirs(self) -> None:
+        for directory in (self.storage_dir, self.originals_dir, self.masters_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

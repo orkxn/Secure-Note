@@ -1,0 +1,21 @@
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      # Always use the volume inside the container, regardless of local .env paths.
+      DATABASE_URL: sqlite:////app/storage/app.db
+      STORAGE_DIR: /app/storage
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - storage:/app/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  storage:
