@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import threading
@@ -351,4 +352,17 @@ password_check_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """The visitor's IP, used for rate limits and download records."""
+    header = get_settings().client_ip_header
+    if not header:
+        # Direct connection, or X-Forwarded-For already applied by uvicorn.
+        return request.client.host if request.client else "unknown"
+    # No fallback to request.client here: behind Cloudflare it may come from an
+    # X-Forwarded-For value that the visitor wrote.
+    values = request.headers.getlist(header)
+    if len(values) != 1 or "%" in values[0]:  # "%": IPv6 zone id, free text
+        return "unknown"
+    try:
+        return str(ipaddress.ip_address(values[0].strip()))
+    except ValueError:
+        return "unknown"

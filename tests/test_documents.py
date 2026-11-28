@@ -241,6 +241,16 @@ def test_download_is_watermarked_and_logged(client, db, student, document, stora
     assert not find_codes(pymupdf.open(storage / document.master_pdf_path)[0].get_text())
 
 
+def test_download_log_uses_the_configured_ip_header(
+    client, db, student, document, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "client_ip_header", "CF-Connecting-IP")
+    login(client, student.email)
+    url = f"/documents/{document.id}/download"
+    assert client.get(url, headers={"cf-connecting-ip": "203.0.113.7"}).status_code == 200
+    assert all_downloads(db)[0].ip_address == "203.0.113.7"
+
+
 def test_each_download_and_user_gets_a_different_code(client, db, make_user, student, document):
     other = make_user("diger@example.com", full_name="Diğer Kişi", student_no="222")
     codes = []

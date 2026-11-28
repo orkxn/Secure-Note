@@ -109,6 +109,12 @@ app.include_router(account.router)
 app.include_router(admin.router)
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_redirect() -> RedirectResponse:
+    # Browsers request /favicon.ico by default; the icon itself lives under /static.
+    return RedirectResponse("/static/favicon.svg", status_code=301)
+
+
 @app.get("/healthz", include_in_schema=False)
 def healthz() -> dict[str, str]:
     return {"status": "ok"}

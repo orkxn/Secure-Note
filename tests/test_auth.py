@@ -1,13 +1,17 @@
 import re
 from datetime import timedelta
 
+import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from app.config import get_settings
 from app.headers import SECURITY_HEADERS
 from app.main import app
 from app.models import User, UserSession, UserStatus, utcnow
-from app.security import RateLimiter, verify_password
+from app.security import RateLimiter, client_ip, verify_password
 from app.templating import BASE_DIR
 from tests.helpers import csrf_token, login, post
 
@@ -293,6 +297,21 @@ def test_security_headers_on_every_kind_of_response(client):
         assert response.headers["strict-transport-security"] == "max-age=31536000", name
 
 
+def test_favicon_is_served_for_browsers(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 301
+    icon = client.get(response.headers["location"])
+    assert icon.status_code == 200
+    assert icon.headers["content-type"].startswith("image/svg+xml")
+    assert 'rel="icon"' in client.get("/login").text
+
+
+def test_csp_allows_same_origin_requests_only(client):
+    csp = client.get("/login").headers["content-security-policy"]
+    assert "connect-src 'self'" in csp
+    assert "default-src 'none'" in csp
+
+
 def test_no_hsts_over_plain_http(client):
     response = client.get("http://testserver/login")
     assert "strict-transport-security" not in response.headers
@@ -313,6 +332,59 @@ def test_server_error_is_generic_and_has_headers(db):
     for header, value in SECURITY_HEADERS.items():
         assert response.headers.get(header.lower()) == value, header
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.fixture
+def behind_cloudflare(client, monkeypatch):
+    """The real setup: uvicorn trusts every proxy (FORWARDED_ALLOW_IPS=*)."""
+    monkeypatch.setattr(get_settings(), "client_ip_header", "CF-Connecting-IP")
+    proxied = ProxyHeadersMiddleware(app, trusted_hosts="*")
+    with TestClient(proxied, base_url="https://testserver", follow_redirects=False) as c:
+        yield c
+
+
+def spray(client, number, headers):
+    token = csrf_token(client)
+    data = {"email": f"u{number}@example.com", "password": "yanlis-parola", "csrf_token": token}
+    return client.post("/login", data=data, headers=headers).status_code
+
+
+def test_faked_forwarded_for_cannot_bypass_ip_limit(behind_cloudflare):
+    # What Cloudflare delivers when the visitor sends their own X-Forwarded-For.
+    def headers(number):
+        return {
+            "x-forwarded-for": f"10.0.{number}.1, 203.0.113.7",
+            "cf-connecting-ip": "203.0.113.7",
+        }
+
+    for number in range(50):
+        assert spray(behind_cloudflare, number, headers(number)) == 401
+    assert spray(behind_cloudflare, 50, headers(50)) == 429
+    # Another visitor is not affected.
+    assert spray(behind_cloudflare, 51, {"cf-connecting-ip": "198.51.100.9"}) == 401
+
+
+@pytest.mark.parametrize(
+    ("header", "values", "expected"),
+    [
+        (None, ["203.0.113.7"], "testclient"),  # not configured: header is ignored
+        ("CF-Connecting-IP", ["203.0.113.7"], "203.0.113.7"),
+        ("CF-Connecting-IP", ["2001:DB8:0:0::1"], "2001:db8::1"),
+        ("CF-Connecting-IP", [], "unknown"),
+        ("CF-Connecting-IP", ["not-an-ip"], "unknown"),
+        ("CF-Connecting-IP", ["203.0.113.7, 10.0.0.1"], "unknown"),
+        ("CF-Connecting-IP", ["203.0.113.7", "10.0.0.1"], "unknown"),
+        ("CF-Connecting-IP", ["fe80::1%" + "x" * 80], "unknown"),
+    ],
+)
+def test_client_ip(monkeypatch, header, values, expected):
+    monkeypatch.setattr(get_settings(), "client_ip_header", header)
+    scope = {
+        "type": "http",
+        "headers": [(b"cf-connecting-ip", v.encode()) for v in values],
+        "client": ("testclient", 1),
+    }
+    assert client_ip(Request(scope)) == expected
 
 
 def test_templates_are_compatible_with_the_csp():

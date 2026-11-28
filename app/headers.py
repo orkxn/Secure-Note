@@ -7,7 +7,8 @@ from app.config import get_settings
 SECURITY_HEADERS = {
     # Nothing is allowed unless listed. The pages use no JavaScript and no inline styles.
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
+        "default-src 'none'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+        "form-action 'self'; "
         "base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",

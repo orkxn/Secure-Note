@@ -85,6 +85,7 @@ günlüklerinde IP bulunur; onları da en fazla 60 gün saklayacak şekilde `log
 | `SESSION_MAX_DAYS` | `7` | Oturumun en uzun ömrü. |
 | `COOKIE_SECURE` | `true` | Canlıda `true` kalmalı. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Güvenilen ters vekil adresi (bkz. Deploy). |
+| `CLIENT_IP_HEADER` | boş | Gerçek IP'yi taşıyan başlık. Cloudflare arkasında `CF-Connecting-IP`. |
 | `KVKK_CONTROLLER_NAME` | yer tutucu | Aydınlatma metnindeki veri sorumlusu. |
 | `KVKK_CONTACT_EMAIL` | yer tutucu | Aydınlatma metnindeki iletişim adresi. |
 | `RETENTION_DAYS` | `60` | İndirme kayıtlarının saklanacağı gün sayısı. |
@@ -144,6 +145,30 @@ sayfasında kendi genel IP adresinizin göründüğünü doğrulayın.
 
 Uygulama **tek süreçle** çalışmalıdır (`--workers` eklemeyin): giriş ve kayıt sınırları bellekte
 tutulur, SQLite de tek yazıcı için uygundur.
+
+### Cloudflare Tunnel ile
+
+nginx yerine Cloudflare Tunnel kullanıyorsanız tünelin servis adresi `http://localhost:8000` olur ve
+`.env` içine şunlar eklenir:
+
+```
+FORWARDED_ALLOW_IPS=*
+CLIENT_IP_HEADER=CF-Connecting-IP
+```
+
+- `CLIENT_IP_HEADER` **şarttır**. Cloudflare, `X-Forwarded-For` başlığında ziyaretçinin kendi
+  yazdığı değeri korur; bu ayar olmadan IP sahte gösterilebilir ve IP sınırları aşılabilir.
+- `FORWARDED_ALLOW_IPS=*` HTTPS bilgisinin (HSTS) alınması içindir.
+- Her iki ayar yalnızca porta tünel dışından erişilemiyorsa güvenlidir: `docker-compose.yml` içindeki
+  `127.0.0.1:8000` bağlamasını değiştirmeyin.
+- Cloudflare panelinde ziyaretçi IP başlıklarını kaldıran kuralı (**Remove visitor IP headers**)
+  açmayın. Başlık gelmezse IP `unknown` kaydedilir ve herkes aynı giriş sınırını paylaşır.
+  Sunucudan doğrudan `localhost` ile erişimde `unknown` görünmesi normaldir.
+- Cloudflare HTTPS'i sonlandırır, yani trafik (parolalar dahil) onun sunucularından açık olarak
+  geçer. KVKK değerlendirmesine ekleyin.
+
+Kontrol: ayardan sonra telefonunuzun mobil bağlantısıyla bir dosya indirin ve `/admin/downloads`
+sayfasında o bağlantının genel IP adresinin göründüğünü doğrulayın.
 
 ## Yedekleme ve geri yükleme
 

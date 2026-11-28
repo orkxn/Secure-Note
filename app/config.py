@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # Secure cookies are only sent over HTTPS (browsers make an exception for localhost).
     cookie_secure: bool = True
 
+    # Header in which a trusted proxy states the visitor's IP, e.g. "CF-Connecting-IP"
+    # behind Cloudflare. Set it ONLY when every outside request passes through that proxy,
+    # otherwise visitors can write the header themselves.
+    client_ip_header: str | None = None
+
     # Shown in the privacy notice (/kvkk).
     kvkk_controller_name: str = "[VERİ SORUMLUSU]"
     kvkk_contact_email: str = "[İLETİŞİM E-POSTASI]"
