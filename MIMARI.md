@@ -107,6 +107,9 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - Path traversal'a karşı kullanıcıdan gelen dosya adı asla dosya yolu olarak kullanılmaz.
 - Her endpoint'te rol ve `status == active` kontrolü (bunu dependency olarak yaz, her yerde tekrarlama).
 - Hata mesajları iç bilgi sızdırmasın. Login hatası "e-posta veya parola hatalı" şeklinde genel olsun.
+- İndirme kayıtları 60 gün (yaklaşık 2 ay) saklanır, sonra otomatik silinir; süresi dolan oturumlar da silinir. Kullanıcı hesapları silinmez.
+- İndirme bağlantıları başka sitelerden açılamaz.
+- Proje AGPL-3.0 ile lisanslanır; arayüzde kaynak koduna bağlantı bulunur.
 - Güvenlik başlıkları: `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`.
 - İlk admin kullanıcısı bir CLI komutu ile oluşturulur (`python -m app.cli create-admin`). Hardcoded admin yok.
 

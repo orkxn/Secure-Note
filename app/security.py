@@ -9,6 +9,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Hashable
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
@@ -250,6 +251,29 @@ def require_admin(user: User = Depends(require_active_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Bu sayfaya erişim yetkiniz yok.")
     return user
+
+
+def reject_other_sites(request: Request) -> None:
+    """For GET endpoints that change state: refuse links and embeds on other websites.
+
+    Browsers state the origin of a navigation in Sec-Fetch-Site ("none" means typed,
+    bookmarked or opened by another program). Without that header (old browsers, or
+    plain HTTP) the Referer is checked; if both are missing the request is allowed.
+    """
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        allowed = fetch_site in ("same-origin", "none")
+    else:
+        referer = request.headers.get("referer")
+        allowed = referer is None or (
+            urlsplit(referer).netloc.lower() == request.url.netloc.lower()
+        )
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail="Bu bağlantı başka bir siteden açıldı. "
+            "Dosyayı ana sayfadaki listeden indirin.",
+        )
 
 
 # --- Rate limiting -----------------------------------------------------------

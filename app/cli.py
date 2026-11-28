@@ -3,6 +3,7 @@
 Usage:
     python -m app.cli create-admin --email admin@example.com --name "Ad Soyad"
     python -m app.cli watermark-sample [--input ders.pdf] [--output sonuc.pdf]
+    python -m app.cli purge
 """
 
 import argparse
@@ -20,6 +21,7 @@ from app.codes import generate_code
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import User, UserRole, UserStatus
+from app.retention import purge_expired
 from app.security import PasswordPolicyError, hash_password, normalize_email, validate_password
 from app.watermark import WatermarkError, watermark_pdf
 
@@ -118,6 +120,12 @@ def _cmd_watermark_sample(args: argparse.Namespace) -> None:
     print(f"İndirme kodu: {code} (deneme kodu, veritabanına kaydedilmedi)")
 
 
+def _cmd_purge(_args: argparse.Namespace) -> None:
+    with SessionLocal() as db:
+        result = purge_expired(db)
+    print(f"Silinen indirme kaydı: {result.downloads}, süresi dolmuş oturum: {result.sessions}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -133,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
     p_sample.add_argument("--name", default="Örnek Öğrenci", help="Ad Soyad")
     p_sample.add_argument("--student-no", default="20230001")
     p_sample.set_defaults(func=_cmd_watermark_sample)
+
+    p_purge = sub.add_parser("purge", help="Saklama süresi dolan kayıtları şimdi siler")
+    p_purge.set_defaults(func=_cmd_purge)
 
     args = parser.parse_args(argv)
     try:

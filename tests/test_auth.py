@@ -1,9 +1,14 @@
+import re
 from datetime import timedelta
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.headers import SECURITY_HEADERS
+from app.main import app
 from app.models import User, UserSession, UserStatus, utcnow
 from app.security import RateLimiter, verify_password
+from app.templating import BASE_DIR
 from tests.helpers import csrf_token, login, post
 
 REGISTRATION = {
@@ -266,10 +271,54 @@ def test_kvkk_page_discloses_marking_and_logging(client):
 
 def test_security_headers(client):
     headers = client.get("/login").headers
-    assert "default-src 'self'" in headers["content-security-policy"]
+    assert "default-src 'none'" in headers["content-security-policy"]
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["referrer-policy"] == "same-origin"
     assert headers["cache-control"] == "no-store"
+
+
+def test_security_headers_on_every_kind_of_response(client):
+    responses = {
+        "page": client.get("/login"),
+        "redirect": client.get("/"),
+        "not found": client.get("/yok"),
+        "bad method": client.delete("/login"),
+        "csrf failure": client.post("/login", data={}),
+        "too large": client.post("/login", data={"email": "a" * 100_000}),
+        "static": client.get("/static/style.css"),
+    }
+    for name, response in responses.items():
+        for header, value in SECURITY_HEADERS.items():
+            assert response.headers.get(header.lower()) == value, (name, header)
+        assert response.headers["strict-transport-security"] == "max-age=31536000", name
+
+
+def test_no_hsts_over_plain_http(client):
+    response = client.get("http://testserver/login")
+    assert "strict-transport-security" not in response.headers
+
+
+def test_server_error_is_generic_and_has_headers(db):
+    def boom():
+        raise RuntimeError("secret internal detail /app/storage")
+
+    app.add_api_route("/test-boom", boom)
+    try:
+        with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as c:
+            response = c.get("/test-boom")
+    finally:
+        app.router.routes.pop()
+    assert response.status_code == 500
+    assert "secret" not in response.text and "Traceback" not in response.text
+    for header, value in SECURITY_HEADERS.items():
+        assert response.headers.get(header.lower()) == value, header
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_templates_are_compatible_with_the_csp():
+    pattern = re.compile(r"<script|<style|\sstyle=|\son[a-z]+=|javascript:", re.IGNORECASE)
+    for template in (BASE_DIR / "templates").rglob("*.html"):
+        assert not pattern.search(template.read_text(encoding="utf-8")), template.name
 
 
 def test_user_input_is_escaped(client):

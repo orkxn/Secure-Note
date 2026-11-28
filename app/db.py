@@ -66,6 +66,7 @@ def build_engine(url: str) -> Engine:
         def _sqlite_pragmas(dbapi_connection, _record) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")  # SQLite ignores FKs by default
+            cursor.execute("PRAGMA secure_delete=ON")  # overwrite deleted personal data
             cursor.close()
 
     return engine

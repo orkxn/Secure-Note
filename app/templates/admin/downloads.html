@@ -2,6 +2,7 @@
 {% block title %}İndirme kayıtları · {{ app_name }}{% endblock %}
 {% block content %}
   <h1>İndirme kayıtları</h1>
+  <p class="muted">Kayıtlar {{ retention_days }} gün sonra otomatik silinir.</p>
 
   {% if flagged_users %}
     <div class="alert" role="alert">

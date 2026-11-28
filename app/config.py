@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     # Shown in the privacy notice (/kvkk).
     kvkk_controller_name: str = "[VERİ SORUMLUSU]"
     kvkk_contact_email: str = "[İLETİŞİM E-POSTASI]"
+    # Download records older than this are deleted automatically (about two months).
+    retention_days: int = Field(default=60, gt=0)
+
+    # AGPL-3.0 section 13: users of the site must be offered the source of the running version.
+    source_code_url: str = "https://github.com/orkxn/Secure-Note"
 
     @field_validator("secret_key")
     @classmethod

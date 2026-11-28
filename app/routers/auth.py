@@ -187,5 +187,8 @@ def kvkk(request: Request):
     return templates.TemplateResponse(
         request,
         "kvkk.html",
-        {"controller": settings.kvkk_controller_name, "contact": settings.kvkk_contact_email},
+        {
+            "controller": settings.kvkk_controller_name,
+            "contact": settings.kvkk_contact_email,
+        },
     )

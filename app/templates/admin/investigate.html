@@ -63,8 +63,9 @@
         </dl>
         <p><a href="/admin/downloads?user_id={{ d.user_id }}">Bu kullanıcının tüm indirmeleri</a></p>
       {% else %}
-        <p><strong>Bu kod kayıtlarda yok.</strong> Yanlış yazılmış, deneme amaçlı üretilmiş veya
-          başka bir kuruluma ait olabilir.</p>
+        <p><strong>Bu kod kayıtlarda yok.</strong> İndirme {{ retention_days }} günden eski olduğu için
+          kaydı silinmiş; ya da kod yanlış yazılmış, deneme amaçlı üretilmiş veya başka bir kuruluma
+          ait olabilir.</p>
       {% endif %}
     </section>
   {% endfor %}

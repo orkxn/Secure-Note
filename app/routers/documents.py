@@ -12,7 +12,7 @@ from app.db import get_db
 from app.downloads import DOWNLOAD_LIMIT_PER_HOUR, DownloadLimitExceeded, record_download
 from app.library import stored_path
 from app.models import Document, User
-from app.security import client_ip, require_active_user
+from app.security import client_ip, reject_other_sites, require_active_user
 from app.templating import templates
 from app.watermark import watermark_pdf
 
@@ -49,7 +49,7 @@ def _content_disposition(title: str) -> str:
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
-@router.get("/documents/{document_id}/download")
+@router.get("/documents/{document_id}/download", dependencies=[Depends(reject_other_sites)])
 def download(
     request: Request,
     document_id: int,
