@@ -33,6 +33,9 @@ Testler: `pytest`
 5. Öğrenciler ana sayfadan arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30 indirme).
 6. Yönetici `/admin/downloads` sayfasında indirme kayıtlarını ve toplu indirme uyarılarını görür.
 7. Herkes `/account` sayfasından e-posta ve parolasını değiştirebilir.
+8. Dosya sızarsa yönetici `/admin/investigate` sayfasında kodu elle girer veya sızan PDF'i yükler.
+   Görüntüye çevrilmiş (taranmış, ekran görüntüsü) dosyalardan kod otomatik okunamaz; görünür
+   filigran gözle okunup kod elle girilmelidir.
 
 Word/PowerPoint yüklemek için LibreOffice gerekir. Docker imajında kuruludur; yerelde kurulu değilse
 yalnızca PDF yüklenebilir.

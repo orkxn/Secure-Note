@@ -5,17 +5,21 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.codes import normalize_code
 from app.config import get_settings
 from app.db import get_db
 from app.downloads import DOWNLOAD_LIMIT_PER_HOUR, bulk_download_user_ids
-from app.library import UploadError, add_document
+from app.investigate import analyze_pdf
+from app.library import UploadError, add_document, display_filename
 from app.models import Document, Download, User, UserStatus
 from app.security import end_all_sessions, require_admin
 from app.templating import templates
+from app.watermark import WatermarkError
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
 LOG_PAGE_SIZE = 100
+MAX_RESULTS = 20
 
 
 @router.get("/users", response_class=HTMLResponse)
@@ -205,4 +209,73 @@ def list_downloads(
             "flagged_users": db.scalars(select(User).where(User.id.in_(flagged_ids))).all(),
             "limit": DOWNLOAD_LIMIT_PER_HOUR,
         },
+    )
+
+
+# --- Leak investigation ------------------------------------------------------
+
+
+def _investigation_page(request: Request, status_code: int = 200, **context):
+    defaults = {"error": "", "code": "", "report": None, "filename": "", "results": []}
+    return templates.TemplateResponse(
+        request, "admin/investigate.html", defaults | context, status_code=status_code
+    )
+
+
+def _match_codes(db: Session, codes: list[str]) -> dict[str, Download]:
+    records = db.scalars(
+        select(Download)
+        .where(Download.code.in_(codes))
+        .options(joinedload(Download.user), joinedload(Download.document))
+    )
+    return {record.code: record for record in records}
+
+
+@router.get("/investigate", response_class=HTMLResponse)
+def investigate_form(request: Request):
+    return _investigation_page(request)
+
+
+@router.post("/investigate", response_class=HTMLResponse)
+def investigate(
+    request: Request,
+    code: str = Form(""),
+    file: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+):
+    """Look up a typed code, or search an uploaded PDF for codes."""
+    if file is not None and file.filename:
+        limit = get_settings().max_upload_bytes
+        data = file.file.read(limit + 1)
+        if len(data) > limit:
+            return _investigation_page(
+                request, 400, error=f"Dosya en fazla {get_settings().max_upload_mb} MB olabilir."
+            )
+        try:
+            report = analyze_pdf(data)
+        except WatermarkError:
+            return _investigation_page(
+                request, 400, error="Dosya okunamadı. Geçerli, parolasız bir PDF yükleyin."
+            )
+        found = report.codes[:MAX_RESULTS]
+        records = _match_codes(db, [f.code for f in found])
+        results = [{"code": f.code, "found": f, "record": records.get(f.code)} for f in found]
+        # Codes that exist in the database come first.
+        results.sort(key=lambda r: r["record"] is None)
+        return _investigation_page(
+            request, report=report, filename=display_filename(file.filename), results=results
+        )
+
+    code = code.strip()[:40]
+    normalized = normalize_code(code)
+    if normalized is None:
+        return _investigation_page(
+            request,
+            400,
+            code=code,
+            error="Geçerli bir kod (DL-XXXXX-XXXXX) girin veya bir PDF seçin.",
+        )
+    record = _match_codes(db, [normalized]).get(normalized)
+    return _investigation_page(
+        request, code=normalized, results=[{"code": normalized, "found": None, "record": record}]
     )

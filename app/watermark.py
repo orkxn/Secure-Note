@@ -5,7 +5,8 @@ dependency. To add a technique later, write a function and add it to PAGE_LAYERS
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -188,8 +189,15 @@ def _open_pdf(data: bytes) -> pymupdf.Document:
     return doc
 
 
-def pdf_page_count(data: bytes) -> int:
+@contextmanager
+def open_pdf_locked(data: bytes) -> Iterator[pymupdf.Document]:
+    """The only way to open a PDF: holds the MuPDF lock while the document is in use."""
     with _MUPDF_LOCK, _open_pdf(data) as doc:
+        yield doc
+
+
+def pdf_page_count(data: bytes) -> int:
+    with open_pdf_locked(data) as doc:
         return doc.page_count
 
 
@@ -241,7 +249,7 @@ def watermark_pdf(
         raise WatermarkError("timestamp must be timezone-aware")
     mark = _build_mark(user, download_code, timestamp)
 
-    with _MUPDF_LOCK, _open_pdf(master_pdf_bytes) as doc:
+    with open_pdf_locked(master_pdf_bytes) as doc:
         font = pymupdf.Font("helv")  # built in, covers Turkish characters
         _stamp_pages(doc, mark, font)
         _write_metadata(doc, download_code)

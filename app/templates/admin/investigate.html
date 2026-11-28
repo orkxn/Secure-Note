@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Sızıntı soruşturması · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>Sızıntı soruşturması</h1>
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+  <div class="columns">
+    <form method="post" action="/admin/investigate" class="card">
+      {% include "_csrf.html" %}
+      <h2>Kodu elle gir</h2>
+      <label>İndirme kodu
+        <input name="code" value="{{ code }}" required maxlength="40" placeholder="DL-XXXXX-XXXXX" autocomplete="off">
+      </label>
+      <button type="submit">Sorgula</button>
+    </form>
+
+    <form method="post" action="/admin/investigate" enctype="multipart/form-data" class="card">
+      {% include "_csrf.html" %}
+      <h2>Sızan PDF'i yükle</h2>
+      <label>PDF dosyası (en fazla {{ max_upload_mb }} MB)
+        <input type="file" name="file" required accept=".pdf">
+      </label>
+      <button type="submit">İncele</button>
+      <span class="muted">Dosya kaydedilmez, yalnızca incelenir.</span>
+    </form>
+  </div>
+
+  {% if report %}
+    <h2>İnceleme sonucu: {{ filename }}</h2>
+    <p class="muted">{{ report.page_count }} sayfa{% if report.scanned_pages < report.page_count %}
+      (yalnızca ilk {{ report.scanned_pages }} sayfa incelendi){% endif %}</p>
+    {% if not report.codes %}
+      <p class="alert" role="alert">Dosyada indirme kodu bulunamadı.</p>
+    {% elif results | length > 1 %}
+      <p class="alert" role="alert">Birden fazla kod bulundu. Dosyalar birleştirilmiş veya bir iz
+        bilerek eklenmiş olabilir; her birini ayrı değerlendirin.</p>
+    {% endif %}
+  {% endif %}
+
+  {% for r in results %}
+    <section class="result">
+      <h3><code>{{ r.code }}</code></h3>
+      {% if r.found %}
+        <p class="muted">Bulunduğu yer:
+          {% set places = [] %}
+          {% if r.found.in_metadata %}{% set _ = places.append("PDF üst verisi") %}{% endif %}
+          {% if r.found.in_xmp %}{% set _ = places.append("XMP üst verisi") %}{% endif %}
+          {% if r.found.pages %}{% set _ = places.append("metin (" ~ r.found.pages | length ~ " sayfa; ilk: " ~ r.found.pages[0] ~ ")") %}{% endif %}
+          {{ places | join(", ") }}
+        </p>
+      {% endif %}
+      {% if r.record %}
+        {% set d = r.record %}
+        <dl>
+          <dt>Kullanıcı</dt><dd>{{ d.user.full_name }}</dd>
+          <dt>E-posta</dt><dd>{{ d.user.email }}</dd>
+          <dt>Öğrenci No</dt><dd>{{ d.user.student_no or "-" }}</dd>
+          <dt>Hesap durumu</dt><dd>{{ {"pending": "Onay bekliyor", "active": "Aktif", "blocked": "Engelli"}[d.user.status] }}</dd>
+          <dt>Doküman</dt><dd>{{ d.document.title }} ({{ d.document.course }})</dd>
+          <dt>İndirme zamanı</dt><dd>{{ d.created_at | localtime }}</dd>
+          <dt>IP adresi</dt><dd>{{ d.ip_address or "-" }}</dd>
+          <dt>Tarayıcı</dt><dd>{{ d.user_agent or "-" }}</dd>
+        </dl>
+        <p><a href="/admin/downloads?user_id={{ d.user_id }}">Bu kullanıcının tüm indirmeleri</a></p>
+      {% else %}
+        <p><strong>Bu kod kayıtlarda yok.</strong> Yanlış yazılmış, deneme amaçlı üretilmiş veya
+          başka bir kuruluma ait olabilir.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+
+  {% if results %}
+    <p class="muted">Kayıt, dosyanın hangi hesapla indirildiğini gösterir; dosyayı kimin yaydığını
+      tek başına kanıtlamaz (paylaşılan veya ele geçirilen hesap olabilir).</p>
+  {% endif %}
+
+  {% if report and not report.codes %}
+    {% if not report.has_text %}
+      <p>Dosyada okunabilir metin yok (taranmış veya görüntüye çevrilmiş olabilir). PDF'i açıp
+        görünür filigrandaki adı veya kodu gözle arayın; kodu bulursanız yukarıya yazın.</p>
+    {% else %}
+      {% if report.relevant_lines %}
+        <h3>Filigrana benzeyen satırlar</h3>
+        <ul>{% for page, line in report.relevant_lines %}<li>Sayfa {{ page }}: {{ line }}</li>{% endfor %}</ul>
+      {% else %}
+        <p>Filigrana benzeyen satır da bulunamadı.</p>
+      {% endif %}
+      <h3>Çıkarılan metin (ilk sayfalar)</h3>
+      {% for page, text in report.previews %}
+        <details {% if loop.first %}open{% endif %}>
+          <summary>Sayfa {{ page }}</summary>
+          <pre>{{ text }}</pre>
+        </details>
+      {% endfor %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

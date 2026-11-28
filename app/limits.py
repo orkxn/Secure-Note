@@ -10,7 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import get_settings
 
 MAX_FORM_BYTES = 64 * 1024
-UPLOAD_PATH = "/admin/documents"
+UPLOAD_PATHS = {"/admin/documents", "/admin/investigate"}
 _UPLOAD_OVERHEAD = 256 * 1024  # multipart framing and the other form fields
 
 
@@ -24,7 +24,7 @@ class BodySizeLimitMiddleware:
             return
 
         limit = MAX_FORM_BYTES
-        if scope["path"] == UPLOAD_PATH:
+        if scope["path"] in UPLOAD_PATHS:
             limit = get_settings().max_upload_bytes + _UPLOAD_OVERHEAD
         declared = dict(scope["headers"]).get(b"content-length", b"")
         too_large = declared.isdigit() and int(declared) > limit
