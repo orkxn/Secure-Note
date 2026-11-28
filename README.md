@@ -1,21 +1,403 @@
-# Ders Notu Dağıtım Sistemi
+# Secure Note · Ders Notu Dağıtım Sistemi
 
-Ders notlarını yalnızca onaylı kullanıcılara sunan, her indirmede dosyaya kişiye özel iz ekleyen
-web uygulaması. Mimari ve kurallar: [MIMARI.md](MIMARI.md).
+[English](#english) · [Türkçe](#türkçe)
 
-Amaç **caydırmak ve iz sürebilmektir**. Sızmayı teknik olarak tamamen engellemez (bkz.
-[Sınırlar](#sınırlar)).
+---
 
-İçindekiler: [Kurulum](#kurulum-docker) · [Kullanım](#kullanım) · [Ayarlar](#ayarlar) ·
-[Deploy](#deploy) · [Yedekleme](#yedekleme-ve-geri-yükleme) · [Güncelleme](#güncelleme) ·
-[Geliştirme](#yerel-geliştirme) · [Güvenlik](#güvenlik) · [Yayın öncesi](#yayın-öncesi-kontrol-listesi)
+# English
 
-## Kurulum (Docker)
+A web application that distributes lecture notes only to approved users. Every downloaded PDF is
+personalised with the recipient's name, student number and a unique download code, so a leaked copy
+can be traced back to the download that produced it.
+
+The goal is **deterrence and traceability**. Technically, no system can prevent a file from being
+photographed or re-shared (see [Limitations](#limitations)). Architecture and rules: [MIMARI.md](MIMARI.md) (Turkish).
+
+**Contents:** [Features](#features) · [Tech stack](#tech-stack) · [Quick start](#quick-start-docker) ·
+[Usage](#usage) · [Configuration](#configuration) · [Deployment](#deployment) ·
+[Backup and restore](#backup-and-restore) · [Data retention](#data-retention) · [Security](#security) ·
+[Limitations](#limitations) · [Development](#development) · [Troubleshooting](#troubleshooting) ·
+[Production checklist](#production-checklist) · [License](#license)
+
+## Features
+
+- **Registration with admin approval.** Students register, an administrator approves or blocks them.
+  Blocking also ends all open sessions.
+- **Document management.** Upload PDF, Word (`.docx`, `.doc`) and PowerPoint (`.pptx`, `.ppt`) files.
+  Office files are converted once to a master PDF with LibreOffice. Documents are deactivated, never
+  deleted, because download records refer to them.
+- **Personalised downloads.** Each download gets a new code (`DL-XXXXX-XXXXX`) and a PDF with a
+  visible diagonal mark, a footer, hidden copies of the code and document metadata. The personalised
+  file is built in memory and never stored.
+- **Download log and bulk-download warnings.** Administrators see who downloaded what, when, from
+  which IP and browser. Users who reach the hourly limit in the last 7 days are flagged.
+- **Leak investigation.** Enter a code by hand or upload a leaked PDF. The code is found even if the
+  metadata was removed, the pages were split, or the edges were cropped.
+- **Automatic retention.** Download records and expired sessions are deleted after 60 days (configurable).
+- **Account self-service.** Users change their e-mail and password. Name and student number are read-only
+  because they appear in the watermark.
+- **Privacy notice (KVKK) and source link.** The notice states what is marked and logged. Every page links
+  to the source code, as the AGPL requires.
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language | Python 3.12 |
+| Web framework | FastAPI 0.165, Starlette, Uvicorn 0.54 (ASGI server) |
+| Templates and UI | Jinja2 3.1 server-side rendering, plain HTML and CSS. No JavaScript framework, no client-side JavaScript. |
+| Database | SQLite via SQLAlchemy 2.1 (written to be portable to PostgreSQL) |
+| Migrations | Alembic 1.20 |
+| Configuration | pydantic-settings 2.16, `.env` file and environment variables |
+| Passwords | argon2-cffi 25.1 (Argon2id) |
+| PDF processing and watermarking | PyMuPDF 1.28 (AGPL-3.0) |
+| Office conversion | LibreOffice (headless), in the Docker image |
+| Container | Docker, Docker Compose; Debian-based `python:3.12-slim` image |
+| Tests | pytest 9.2, FastAPI test client |
+
+Project layout: `app/` (application: routers, models, watermarking, conversion, retention),
+`migrations/` (Alembic), `tests/`, `docker-compose.yml`, `Dockerfile`.
+
+## Quick start (Docker)
+
+Requirements: Docker and Docker Compose. LibreOffice is installed inside the image.
+
+1. Copy `.env.example` to `.env`.
+2. Generate a `SECRET_KEY` and put it in `.env`:
+   ```bash
+   python -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+3. Start the service and create the first administrator:
+   ```bash
+   docker compose up --build -d
+   docker compose exec web python -m app.cli create-admin --email admin@example.com --name "Full Name"
+   ```
+4. Open http://127.0.0.1:8000
+
+The database and uploaded files live in the Docker volume `storage`. Migrations run automatically at
+startup.
+
+| Task | Command |
+|---|---|
+| Follow logs | `docker compose logs -f web` |
+| Stop (data is kept) | `docker compose down` |
+| **Delete all data** | `docker compose down -v` |
+
+## Usage
+
+1. Students register at `/register` (status: waiting for approval).
+2. An administrator approves or blocks them at `/admin/users`.
+3. An administrator uploads documents at `/admin/documents` and can deactivate them.
+4. Students search on the home page and download personalised PDFs (30 per user per hour).
+5. Administrators review `/admin/downloads` and `/admin/investigate`.
+6. Everyone can change their e-mail and password at `/account`.
+
+## Configuration
+
+Read from `.env` or environment variables. After a change, run `docker compose up -d`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `SECRET_KEY` | (required) | At least 32 random characters. Changing it logs everyone out. |
+| `DEBUG` | `false` | Set `true` only for development (enables `/docs`). |
+| `DATABASE_URL` | `sqlite:///storage/app.db` | Set by Compose in Docker. |
+| `STORAGE_DIR` | `storage` | Uploaded files. Set by Compose in Docker. |
+| `MAX_UPLOAD_MB` | `50` | Maximum upload size. |
+| `SOFFICE_PATH` | empty | LibreOffice path; found automatically if empty. |
+| `CONVERSION_TIMEOUT_SECONDS` | `60` | Conversion time limit. |
+| `SESSION_IDLE_MINUTES` | `480` | Session ends after this much inactivity. |
+| `SESSION_MAX_DAYS` | `7` | Maximum session lifetime. |
+| `COOKIE_SECURE` | `true` | Keep `true` in production. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Trusted proxy addresses (see [Deployment](#deployment)). |
+| `CLIENT_IP_HEADER` | empty | Header that carries the visitor's IP, e.g. `CF-Connecting-IP` behind Cloudflare. |
+| `KVKK_CONTROLLER_NAME` | placeholder | Data controller named in the privacy notice. |
+| `KVKK_CONTACT_EMAIL` | placeholder | Contact address in the privacy notice. |
+| `RETENTION_DAYS` | `60` | Days before download records are deleted. |
+| `SOURCE_CODE_URL` | this repository | Source code link in the footer (AGPL). |
+
+## Deployment
+
+The application listens only on `127.0.0.1:8000`. Publish it through an **HTTPS reverse proxy** and do not
+expose the port directly.
+
+### Option A: nginx
+
+Example configuration (replace the certificate paths; Let's Encrypt works well). This example has not been
+tested on a live server; check it with `nginx -t`:
+
+```nginx
+server {
+    listen 80;
+    server_name notes.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name notes.example.com;
+    ssl_certificate     /etc/letsencrypt/live/notes.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/notes.example.com/privkey.pem;
+
+    client_max_body_size 51m;     # MAX_UPLOAD_MB + 1
+    proxy_read_timeout 180s;      # Word/PowerPoint conversion time
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        # Overwrite, do not append ($proxy_add_x_forwarded_for): otherwise clients can fake their IP.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Add to `.env`:
+
+```
+FORWARDED_ALLOW_IPS=*
+```
+
+Under Docker, requests reach the application from the Docker network address, so this setting is needed.
+`*` is safe only while the port is bound to `127.0.0.1` and the proxy overwrites the forwarding headers.
+Without it, download records show the proxy's address, all users share one login limit, and the HSTS header
+is not sent.
+
+Check: after going live, download a file from your own connection and confirm your public IP appears in
+`/admin/downloads`.
+
+### Option B: Cloudflare Tunnel
+
+Point the tunnel's service at `http://localhost:8000` and add to `.env`:
+
+```
+FORWARDED_ALLOW_IPS=*
+CLIENT_IP_HEADER=CF-Connecting-IP
+```
+
+- `CLIENT_IP_HEADER` is **required**. Cloudflare keeps any `X-Forwarded-For` value the visitor sent and
+  appends the real address, so without this setting the IP can be faked and IP-based limits bypassed.
+- Keep the `127.0.0.1:8000` binding in `docker-compose.yml`; the two settings above are safe only because the
+  port is not reachable from outside.
+- Do not enable **Remove visitor IP headers** in Cloudflare. Without the header, IPs are recorded as `unknown`
+  and all users share one limit.
+- Cloudflare terminates HTTPS, so passwords and file downloads pass through its servers in clear text.
+  Reflect this in your privacy notice.
+
+## Backup and restore
+
+A backup contains the database and the uploaded files. Take both together. Keep your `.env` separately.
+
+> Backups contain personal data (names, e-mail, student numbers, IP addresses, password hashes). Store
+> them encrypted, with restricted access, away from the server. Automatic deletion does not reach backups:
+> **delete backups older than 60 days yourself.** Restoring an old backup brings back expired records, which
+> are deleted again when the application starts.
+
+### Create a backup
+
+The application is stopped briefly for a consistent copy. The target folder must be **new** (if it already
+exists, the files are copied into a subfolder).
+
+```bash
+docker compose stop web
+docker compose cp web:/app/storage ./backups/2026-01-31
+docker compose start web
+```
+
+Check that the backup contains `app.db`, `originals/` and `masters/`.
+
+### Restore
+
+**Warning:** the second command permanently deletes all current data. Check the backup first, and back up
+the current state too if needed.
+
+```bash
+docker compose stop web
+docker compose down -v
+docker compose create web
+docker compose cp ./backups/2026-01-31/. web:/app/storage
+docker compose run --rm --no-deps --user root web chown -R appuser:appuser /app/storage
+docker compose up -d
+```
+
+Without the `chown` step the application cannot write to the database. Practise a restore on another machine
+a few times a year.
+
+## Data retention
+
+Download records older than `RETENTION_DAYS` are deleted permanently. Expired sessions are removed too.
+Deletion runs at startup and every hour. To run it manually:
+
+```bash
+docker compose exec web python -m app.cli purge
+```
+
+User accounts and documents are never deleted automatically. The application keeps no access log, so IP
+addresses do not accumulate. Your reverse proxy's logs do contain IPs: limit their retention to 60 days
+too (for example with `logrotate`).
+
+After a download record is deleted, a leaked file carrying its code can no longer be traced to a person.
+The visible name and number on the file remain readable.
+
+## Security
+
+- Passwords are hashed with Argon2id and must be 10 to 128 characters.
+- Server-side sessions. The cookie is signed, `HttpOnly`, `Secure` and `SameSite=Lax`. The database stores
+  only a hash of the session token.
+- Every POST request is protected by a CSRF token. Download links opened from other sites are refused
+  (`Sec-Fetch-Site` and `Referer` checks).
+- Rate limits: 5 failed logins per IP and e-mail in 15 minutes; 50 failed logins per IP in 15 minutes;
+  30 registrations per IP per hour; 30 downloads per user per hour; 5 wrong current-password attempts per
+  user in 15 minutes on the account page.
+- Uploaded files are stored outside the web root under random names and served only through an
+  authorised endpoint. Uploads are checked by extension and by content.
+- Request bodies are size-limited (64 KB for forms, `MAX_UPLOAD_MB` for uploads).
+- Response headers ([app/headers.py](app/headers.py)): a strict `Content-Security-Policy` (`default-src 'none'`),
+  `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`, `Permissions-Policy`, `Strict-Transport-Security` over HTTPS, and
+  `Cache-Control: no-store` on pages.
+- Server errors return a generic page; details go only to the log.
+
+## Limitations
+
+- Screenshots, photographs and printouts keep only the visible watermark.
+- Someone familiar with PDF tools may try to remove the marks.
+- There is no password reset by e-mail.
+- E-mail addresses are not verified; administrators must check who they approve.
+- Very old browsers send neither `Sec-Fetch-Site` nor `Referer`, so cross-site download links cannot be
+  distinguished from direct ones.
+- IPv6 addresses can change often; the per-IP limits do not fully protect against address rotation.
+- Only SQLite has been tested as the database.
+
+## Development
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+copy .env.example .env            # Linux/macOS: cp .env.example .env
+# set SECRET_KEY in .env
+
+alembic upgrade head
+python -m app.cli create-admin --email admin@example.com --name "Full Name"
+uvicorn app.main:app --reload
+```
+
+Run the tests with `pytest`. Without LibreOffice installed, the conversion tests are skipped and only PDF
+uploads work.
+
+Try the watermark without the web app (output: `storage/sample/watermarked.pdf`):
+
+```bash
+python -m app.cli watermark-sample
+python -m app.cli watermark-sample --input lecture.pdf --output result.pdf --name "Full Name" --student-no 123
+```
+
+After changing a model:
+
+```bash
+alembic revision --autogenerate -m "description"
+alembic upgrade head
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| Container keeps restarting | `SECRET_KEY` missing, too short or still `change-me`. Check `docker compose logs web`. |
+| Login succeeds but the login page returns | The site is reached over plain HTTP, so the `Secure` cookie is not sent. Use HTTPS. Set `COOKIE_SECURE=false` only for local development. |
+| "Form could not be verified" | The page was open for a long time. Reload it. |
+| Word/PowerPoint upload fails | The file is corrupt or password-protected, or conversion timed out. LibreOffice may be missing when running outside Docker. |
+| Administrator password lost | Create another administrator with `create-admin`, then block the old one. |
+| `port is already allocated` | Another program or an old installation uses port 8000. |
+
+---
+
+## Production checklist
+
+- [ ] **License (AGPL):** The `SOURCE_CODE_URL` must be publicly reachable and show the same code as the running version. A private repository makes the link useless.
+- [ ] **Privacy notice (KVKK):** The [notice](app/templates/kvkk.html) is a draft. Have a legal expert review the legal basis and the retention of account data. Make sure `KVKK_CONTROLLER_NAME` and `KVKK_CONTACT_EMAIL` are set in the server's `.env`.
+- [ ] `.env`: a new strong `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
+- [ ] HTTPS reverse proxy is in place, `FORWARDED_ALLOW_IPS` is set and real IPs appear in the logs.
+- [ ] Test accounts and documents are removed (starting with a fresh volume is easiest).
+- [ ] Backups are scheduled and a restore has been tested at least once.
+- [ ] Security updates for Docker and the Python dependencies are being tracked.
+
+---
+
+## License
+
+Copyright (C) 2026 Orkun Keçeli
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, version 3 or (at your
+option) any later version. It is distributed without any warranty. Full text: [LICENSE](LICENSE).
+
+PDF processing uses [PyMuPDF](https://github.com/pymupdf/PyMuPDF), which is licensed under AGPL-3.0.
+
+---
+
+# Türkçe
+
+Ders notlarını yalnızca onaylı kullanıcılara sunan web uygulaması. Her indirilen PDF, indiren kişinin
+adı, öğrenci numarası ve o indirmeye özel bir kodla kişiselleştirilir; sızan bir kopya bu kodla
+indirmeye kadar izlenebilir.
+
+Amaç **caydırmak ve iz sürebilmektir**. Teknik olarak hiçbir sistem bir dosyanın fotoğrafının çekilmesini
+ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). Mimari ve kurallar:
+[MIMARI.md](MIMARI.md).
+
+**İçindekiler:** [Özellikler](#özellikler) · [Teknoloji yığını](#teknoloji-yığını) ·
+[Hızlı kurulum](#hızlı-kurulum-docker) · [Kullanım](#kullanım) · [Ayarlar](#ayarlar) ·
+[Deploy](#deploy) · [Yedekleme](#yedekleme-ve-geri-yükleme) · [Saklama süresi](#saklama-süresi) ·
+[Güvenlik](#güvenlik) · [Sınırlar](#sınırlar) · [Geliştirme](#yerel-geliştirme) ·
+[Sorun giderme](#sorun-giderme) · [Yayın öncesi](#yayın-öncesi-kontrol-listesi) · [Lisans](#lisans)
+
+## Özellikler
+
+- **Kayıt ve yönetici onayı.** Öğrenciler kayıt olur, yönetici onaylar veya engeller. Engelleme açık
+  oturumları da kapatır.
+- **Doküman yönetimi.** PDF, Word (`.docx`, `.doc`) ve PowerPoint (`.pptx`, `.ppt`) yüklenebilir. Ofis
+  dosyaları yükleme sırasında LibreOffice ile bir kez PDF'e çevrilir. Dokümanlar silinmez, pasife alınır;
+  çünkü indirme kayıtları onlara bağlıdır.
+- **Kişiye özel indirme.** Her indirmede yeni bir kod (`DL-XXXXX-XXXXX`) üretilir ve PDF'e görünür çapraz
+  filigran, alt bilgi, gizli kod kopyaları ve üst veri eklenir. Kişiye özel dosya bellekte üretilir, diske
+  yazılmaz.
+- **İndirme kayıtları ve toplu indirme uyarısı.** Yönetici kimin, neyi, ne zaman, hangi IP ve tarayıcıyla
+  indirdiğini görür. Son 7 günde saatlik sınıra ulaşan kullanıcılar işaretlenir.
+- **Sızıntı soruşturması.** Kodu elle girin ya da sızan PDF'i yükleyin. Üst veri silinmiş, sayfalar ayrılmış
+  veya kenarlar kırpılmış olsa bile kod bulunur.
+- **Otomatik saklama süresi.** İndirme kayıtları ve süresi dolan oturumlar 60 gün sonra silinir (ayarlanabilir).
+- **Hesap yönetimi.** Kullanıcı e-postasını ve parolasını değiştirebilir. Ad soyad ve öğrenci numarası
+  filigranda yer aldığı için değiştirilemez.
+- **KVKK aydınlatma metni ve kaynak kodu bağlantısı.** Metin, neyin işaretlendiğini ve kaydedildiğini
+  açıkça belirtir. AGPL gereği her sayfada kaynak koduna bağlantı bulunur.
+
+## Teknoloji yığını
+
+| Alan | Teknoloji |
+|---|---|
+| Dil | Python 3.12 |
+| Web çatısı | FastAPI 0.165, Starlette, Uvicorn 0.54 (ASGI sunucusu) |
+| Şablonlar ve arayüz | Jinja2 3.1 ile sunucu tarafı render, düz HTML ve CSS. JavaScript çatısı yok, istemci tarafı JavaScript yok. |
+| Veritabanı | SQLAlchemy 2.1 ile SQLite (PostgreSQL'e geçilebilecek şekilde yazıldı) |
+| Migration | Alembic 1.20 |
+| Yapılandırma | pydantic-settings 2.16, `.env` dosyası ve ortam değişkenleri |
+| Parola | argon2-cffi 25.1 (Argon2id) |
+| PDF işleme ve filigran | PyMuPDF 1.28 (AGPL-3.0) |
+| Ofis dönüştürme | LibreOffice (arka planda çalışan, arayüzsüz), Docker imajında |
+| Konteyner | Docker, Docker Compose; Debian tabanlı `python:3.12-slim` imajı |
+| Testler | pytest 9.2, FastAPI test istemcisi |
+
+Proje yapısı: `app/` (uygulama: yönlendiriciler, modeller, filigran, dönüştürme, saklama süresi),
+`migrations/` (Alembic), `tests/`, `docker-compose.yml`, `Dockerfile`.
+
+## Hızlı kurulum (Docker)
 
 Gerekenler: Docker ve Docker Compose. LibreOffice imajın içinde kuruludur.
 
 1. `.env.example` dosyasını `.env` adıyla kopyalayın.
-2. `SECRET_KEY` için rastgele bir değer üretip `.env` içine yazın:
+2. `SECRET_KEY` üretip `.env` içine yazın:
    ```bash
    python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
@@ -26,8 +408,8 @@ Gerekenler: Docker ve Docker Compose. LibreOffice imajın içinde kuruludur.
    ```
 4. Tarayıcı: http://127.0.0.1:8000
 
-Veritabanı ve yüklenen dosyalar `storage` adlı Docker volume'unda tutulur. Migration'lar her
-başlangıçta otomatik uygulanır.
+Veritabanı ve yüklenen dosyalar `storage` adlı Docker volume'unda tutulur. Migration'lar başlangıçta
+otomatik uygulanır.
 
 | İşlem | Komut |
 |---|---|
@@ -38,35 +420,11 @@ başlangıçta otomatik uygulanır.
 ## Kullanım
 
 1. Öğrenciler `/register` sayfasından kayıt olur (durum: onay bekliyor).
-2. Yönetici `/admin/users` sayfasından onaylar veya engeller. Engelleme, açık oturumları da kapatır.
-3. Yönetici `/admin/documents` sayfasından PDF, Word veya PowerPoint yükler; dokümanı pasife alabilir.
-   Dokümanlar silinmez, çünkü indirme kayıtları iz olarak saklanır.
-4. Öğrenciler ana sayfadan arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30).
-5. `/admin/downloads`: indirme kayıtları ve toplu indirme uyarıları (son 7 günde saatlik sınıra
-   ulaşanlar).
-6. `/account`: e-posta ve parola değiştirme. Ad soyad ve öğrenci no filigrana yazıldığı için
-   kullanıcı tarafından değiştirilemez.
-
-### Saklama süresi
-
-İndirme kayıtları `RETENTION_DAYS` (60) gün sonra **kalıcı olarak** silinir; süresi dolan oturumlar
-da temizlenir. Silme, uygulama açılırken ve sonra saatte bir otomatik çalışır. Elle çalıştırmak
-için: `docker compose exec web python -m app.cli purge`. Kullanıcı hesapları ve dokümanlar silinmez.
-
-Silinen kayda ait bir dosya sonradan sızarsa koddan kişiye ulaşılamaz (dosyadaki görünür ad ve
-numara yine okunabilir). Bir soruşturma sürüyorsa süre dolmadan bilgileri ayrıca kaydedin.
-
-Uygulama, IP adresleri süresiz birikmesin diye erişim günlüğü tutmaz. Ters vekil sunucunun (nginx)
-günlüklerinde IP bulunur; onları da en fazla 60 gün saklayacak şekilde `logrotate` ayarlayın.
-
-### Sızıntı soruşturması
-
-`/admin/investigate` sayfasında indirme kodunu elle girin veya sızan PDF'i yükleyin.
-
-- Üst veri silinmiş, sayfa ayrılmış veya kenarlar kırpılmış olsa da gizli metinden kod aranır.
-- Görüntüye çevrilmiş (taranmış, ekran görüntüsü) dosyalardan kod otomatik okunamaz; görünür
-  filigranı gözle okuyup kodu elle girin.
-- Sonuç, dosyanın **hangi hesapla** indirildiğini gösterir; kimin yaydığını tek başına kanıtlamaz.
+2. Yönetici `/admin/users` sayfasından onaylar veya engeller.
+3. Yönetici `/admin/documents` sayfasından doküman yükler, pasife alabilir.
+4. Öğrenciler ana sayfada arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30).
+5. Yönetici `/admin/downloads` ve `/admin/investigate` sayfalarını kullanır.
+6. Herkes `/account` sayfasından e-postasını ve parolasını değiştirebilir.
 
 ## Ayarlar
 
@@ -78,26 +436,28 @@ günlüklerinde IP bulunur; onları da en fazla 60 gün saklayacak şekilde `log
 | `DEBUG` | `false` | Yalnızca geliştirmede `true` (`/docs` açılır). |
 | `DATABASE_URL` | `sqlite:///storage/app.db` | Docker'da compose dosyası belirler. |
 | `STORAGE_DIR` | `storage` | Yüklenen dosyalar. Docker'da compose dosyası belirler. |
-| `MAX_UPLOAD_MB` | `50` | En büyük yükleme. |
+| `MAX_UPLOAD_MB` | `50` | En büyük yükleme boyutu. |
 | `SOFFICE_PATH` | boş | LibreOffice yolu; boşsa otomatik bulunur. |
 | `CONVERSION_TIMEOUT_SECONDS` | `60` | Dönüştürme zaman aşımı. |
 | `SESSION_IDLE_MINUTES` | `480` | İşlem yapılmazsa oturumun kapanacağı süre. |
 | `SESSION_MAX_DAYS` | `7` | Oturumun en uzun ömrü. |
 | `COOKIE_SECURE` | `true` | Canlıda `true` kalmalı. |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Güvenilen ters vekil adresi (bkz. Deploy). |
-| `CLIENT_IP_HEADER` | boş | Gerçek IP'yi taşıyan başlık. Cloudflare arkasında `CF-Connecting-IP`. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Güvenilen vekil adresi (bkz. [Deploy](#deploy)). |
+| `CLIENT_IP_HEADER` | boş | Ziyaretçi IP'sini taşıyan başlık. Cloudflare arkasında `CF-Connecting-IP`. |
 | `KVKK_CONTROLLER_NAME` | yer tutucu | Aydınlatma metnindeki veri sorumlusu. |
 | `KVKK_CONTACT_EMAIL` | yer tutucu | Aydınlatma metnindeki iletişim adresi. |
-| `RETENTION_DAYS` | `60` | İndirme kayıtlarının saklanacağı gün sayısı. |
+| `RETENTION_DAYS` | `60` | İndirme kayıtlarının silineceği gün sayısı. |
 | `SOURCE_CODE_URL` | bu deponun adresi | Sayfa altındaki kaynak kodu bağlantısı (AGPL). |
 
 ## Deploy
 
-Uygulama yalnızca `127.0.0.1:8000` adresini dinler. İnternete **HTTPS sağlayan bir ters vekil
-sunucu** üzerinden açın. Portu doğrudan dışarıya açmayın.
+Uygulama yalnızca `127.0.0.1:8000` adresini dinler. İnternete **HTTPS sağlayan bir ters vekil sunucu**
+üzerinden açın; portu doğrudan dışarıya açmayın.
 
-Örnek nginx yapılandırması (sertifika yollarını kendinize göre değiştirin; sertifika için Let's
-Encrypt kullanılabilir). Bu örnek bir sunucuda denenmemiştir, `nginx -t` ile kontrol edin:
+### Seçenek A: nginx
+
+Örnek yapılandırma (sertifika yollarını değiştirin; Let's Encrypt uygundur). Bu örnek canlı bir sunucuda
+denenmemiştir, `nginx -t` ile kontrol edin:
 
 ```nginx
 server {
@@ -112,13 +472,13 @@ server {
     ssl_certificate     /etc/letsencrypt/live/notlar.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/notlar.example.com/privkey.pem;
 
-    client_max_body_size 51m;          # MAX_UPLOAD_MB + 1
-    proxy_read_timeout 180s;           # Word/PowerPoint dönüştürme süresi
+    client_max_body_size 51m;     # MAX_UPLOAD_MB + 1
+    proxy_read_timeout 180s;      # Word/PowerPoint dönüştürme süresi
 
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
-        # Üzerine yazın, EKLEMEYİN ($proxy_add_x_forwarded_for kullanmayın):
+        # Üzerine yazın, eklemeyin ($proxy_add_x_forwarded_for kullanmayın):
         # aksi halde istemci kendi IP adresini sahte gösterebilir.
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -126,64 +486,49 @@ server {
 }
 ```
 
-`.env` içine ekleyin:
+`.env` dosyasına ekleyin:
 
 ```
 FORWARDED_ALLOW_IPS=*
 ```
 
-Docker'da istekler uygulamaya Docker ağının adresinden geldiği için bu gereklidir. `*` yalnızca
-port `127.0.0.1`'e bağlı kaldığı ve vekil sunucu yukarıdaki gibi başlığın üzerine yazdığı sürece
-güvenlidir. Ayarlanmazsa:
+Docker'da istekler uygulamaya Docker ağının adresinden geldiği için bu ayar gereklidir. `*` yalnızca port
+`127.0.0.1`'e bağlı kaldığı ve vekil başlığın üzerine yazdığı sürece güvenlidir. Ayarlanmazsa indirme
+kayıtlarında vekilin adresi görünür, tüm kullanıcılar tek bir giriş sınırını paylaşır ve HSTS başlığı gönderilmez.
 
-- indirme kayıtlarında gerçek IP yerine vekilin adresi görünür,
-- tüm kullanıcılar aynı giriş/kayıt sınırını paylaşır,
-- HSTS başlığı gönderilmez.
+Kontrol: yayından sonra kendi bağlantınızdan bir dosya indirin ve `/admin/downloads` sayfasında genel IP
+adresinizin göründüğünü doğrulayın.
 
-Kontrol: yayından sonra kendi bilgisayarınızdan bir dosya indirin ve `/admin/downloads`
-sayfasında kendi genel IP adresinizin göründüğünü doğrulayın.
+### Seçenek B: Cloudflare Tunnel
 
-Uygulama **tek süreçle** çalışmalıdır (`--workers` eklemeyin): giriş ve kayıt sınırları bellekte
-tutulur, SQLite de tek yazıcı için uygundur.
-
-### Cloudflare Tunnel ile
-
-nginx yerine Cloudflare Tunnel kullanıyorsanız tünelin servis adresi `http://localhost:8000` olur ve
-`.env` içine şunlar eklenir:
+Tünelin servis adresini `http://localhost:8000` olarak ayarlayın ve `.env` dosyasına ekleyin:
 
 ```
 FORWARDED_ALLOW_IPS=*
 CLIENT_IP_HEADER=CF-Connecting-IP
 ```
 
-- `CLIENT_IP_HEADER` **şarttır**. Cloudflare, `X-Forwarded-For` başlığında ziyaretçinin kendi
-  yazdığı değeri korur; bu ayar olmadan IP sahte gösterilebilir ve IP sınırları aşılabilir.
-- `FORWARDED_ALLOW_IPS=*` HTTPS bilgisinin (HSTS) alınması içindir.
-- Her iki ayar yalnızca porta tünel dışından erişilemiyorsa güvenlidir: `docker-compose.yml` içindeki
-  `127.0.0.1:8000` bağlamasını değiştirmeyin.
-- Cloudflare panelinde ziyaretçi IP başlıklarını kaldıran kuralı (**Remove visitor IP headers**)
-  açmayın. Başlık gelmezse IP `unknown` kaydedilir ve herkes aynı giriş sınırını paylaşır.
-  Sunucudan doğrudan `localhost` ile erişimde `unknown` görünmesi normaldir.
-- Cloudflare HTTPS'i sonlandırır, yani trafik (parolalar dahil) onun sunucularından açık olarak
-  geçer. KVKK değerlendirmesine ekleyin.
-
-Kontrol: ayardan sonra telefonunuzun mobil bağlantısıyla bir dosya indirin ve `/admin/downloads`
-sayfasında o bağlantının genel IP adresinin göründüğünü doğrulayın.
+- `CLIENT_IP_HEADER` **zorunludur**. Cloudflare, ziyaretçinin kendi gönderdiği `X-Forwarded-For` değerini
+  korur ve gerçek adresi sona ekler; bu ayar olmadan IP sahte gösterilebilir ve IP sınırları aşılabilir.
+- `docker-compose.yml` içindeki `127.0.0.1:8000` bağlamasını koruyun; yukarıdaki iki ayar yalnızca port dış
+  dünyadan erişilemediği için güvenlidir.
+- Cloudflare'de **Remove visitor IP headers** seçeneğini açmayın. Başlık gelmezse IP `unknown` olarak kaydedilir
+  ve tüm kullanıcılar tek bir sınırı paylaşır.
+- Cloudflare HTTPS'i sonlandırır; parolalar ve indirmeler onun sunucularından açık metin olarak geçer.
+  Aydınlatma metninize bunu yazın.
 
 ## Yedekleme ve geri yükleme
 
-Yedek; veritabanını ve yüklenen dosyaları içerir. İkisi birlikte alınmalıdır. `.env` dosyasını da
-ayrıca saklayın.
+Yedek; veritabanını ve yüklenen dosyaları birlikte içerir. `.env` dosyasını ayrıca saklayın.
 
-> Yedekler kişisel veri (ad, e-posta, öğrenci no, IP, parola özetleri) içerir. Şifreli ve erişimi
-> kısıtlı bir yerde, sunucudan ayrı bir kopya olarak saklayın. Otomatik silme yedeklere ulaşmaz:
-> **60 günden eski yedekleri siz silin.** Eski bir yedeği geri yüklerseniz süresi geçmiş kayıtlar
-> uygulama açılırken yeniden silinir.
+> Yedekler kişisel veri (ad, e-posta, öğrenci no, IP, parola özetleri) içerir. Şifreli, erişimi kısıtlı ve
+> sunucudan ayrı bir yerde tutun. Otomatik silme yedeklere ulaşmaz: **60 günden eski yedekleri siz silin.**
+> Eski bir yedeği geri yüklerseniz süresi dolmuş kayıtlar uygulama açılırken yeniden silinir.
 
 ### Yedek alma
 
-Tutarlı bir kopya için uygulama kısa süre durdurulur. Hedef klasör her seferinde **yeni** olmalıdır
-(var olan bir klasör verilirse dosyalar onun içinde bir alt klasöre kopyalanır).
+Tutarlı bir kopya için uygulama kısa süre durdurulur. Hedef klasör **yeni** olmalıdır; varsa dosyalar bir
+alt klasöre kopyalanır.
 
 ```bash
 docker compose stop web
@@ -191,12 +536,12 @@ docker compose cp web:/app/storage ./backups/2026-01-31
 docker compose start web
 ```
 
-Yedeğin içinde `app.db`, `originals/` ve `masters/` bulunduğunu kontrol edin.
+Yedekte `app.db`, `originals/` ve `masters/` bulunduğunu kontrol edin.
 
 ### Geri yükleme
 
-**Dikkat:** ikinci komut mevcut tüm verileri kalıcı olarak siler. Önce yedeği kontrol edin ve
-gerekiyorsa mevcut durumun da yedeğini alın.
+**Dikkat:** ikinci komut mevcut tüm verileri kalıcı olarak siler. Önce yedeği kontrol edin; gerekiyorsa
+mevcut durumun da yedeğini alın.
 
 ```bash
 docker compose stop web
@@ -207,28 +552,53 @@ docker compose run --rm --no-deps --user root web chown -R appuser:appuser /app/
 docker compose up -d
 ```
 
-`chown` adımı atlanırsa uygulama veritabanına yazamaz. Yedeği yılda birkaç kez ayrı bir makinede
-geri yükleyip deneyin.
+`chown` adımı atlanırsa uygulama veritabanına yazamaz. Geri yüklemeyi yılda birkaç kez ayrı bir makinede deneyin.
 
-## Güncelleme
+## Saklama süresi
+
+`RETENTION_DAYS` gününden eski indirme kayıtları kalıcı olarak silinir; süresi dolan oturumlar da temizlenir.
+Silme uygulama açılırken ve sonra saatte bir çalışır. Elle çalıştırmak için:
 
 ```bash
-# önce yedek alın
-git pull
-docker compose up --build -d
-docker compose logs -f web
+docker compose exec web python -m app.cli purge
 ```
 
-## Sorun giderme
+Kullanıcı hesapları ve dokümanlar otomatik silinmez. Uygulama erişim günlüğü tutmaz, bu yüzden IP adresleri
+birikmez. Ters vekil sunucunun günlükleri ise IP içerir; onları da en fazla 60 gün saklayacak şekilde
+ayarlayın (ör. `logrotate` ile).
 
-| Belirti | Olası neden |
-|---|---|
-| Konteyner sürekli yeniden başlıyor | `SECRET_KEY` eksik, kısa veya `change-me`. `docker compose logs web` |
-| Giriş yapılıyor ama hemen giriş sayfasına dönülüyor | Siteye HTTP ile erişiliyor; `Secure` çerez gönderilmiyor. HTTPS kullanın. (Safari, `localhost` üzerinde de reddedebilir; yalnızca geliştirmede `COOKIE_SECURE=false`.) |
-| "Form doğrulanamadı" | Sayfa uzun süre açık kalmış; yenileyin. |
-| Word/PowerPoint yüklenemiyor | Dosya bozuk veya parolalı, ya da süre aşıldı. Yerelde LibreOffice kurulu olmayabilir. |
-| Yönetici parolası unutuldu | `create-admin` ile farklı e-postayla yeni yönetici oluşturup eskisini engelleyin. |
-| `port is already allocated` | 8000 portunu başka bir program veya eski bir kurulum kullanıyor. |
+Bir indirme kaydı silindikten sonra, o kodu taşıyan sızmış bir dosya artık bir kişiye bağlanamaz. Dosyadaki
+görünür ad ve numara ise okunmaya devam eder.
+
+## Güvenlik
+
+- Parolalar Argon2id ile özetlenir; 10 ile 128 karakter olmalıdır.
+- Sunucu tarafı oturum. Çerez imzalı, `HttpOnly`, `Secure`, `SameSite=Lax`. Veritabanında yalnızca
+  oturum belirtecinin özeti tutulur.
+- Tüm POST istekleri CSRF belirteciyle korunur. Başka sitelerden açılan indirme bağlantıları reddedilir
+  (`Sec-Fetch-Site` ve `Referer` denetimi).
+- Sınırlar: IP + e-posta başına 15 dakikada 5 hatalı giriş; IP başına 15 dakikada 50 hatalı giriş; IP
+  başına saatte 30 kayıt; kullanıcı başına saatte 30 indirme; hesap sayfasında mevcut parola için kullanıcı
+  başına 15 dakikada 5 deneme.
+- Yüklenen dosyalar web kökünün dışında, rastgele adlarla saklanır ve yalnızca yetkili bir adresten sunulur.
+  Yüklemeler uzantı ve içerik olarak denetlenir.
+- İstek boyutu sınırlıdır (formlar için 64 KB, yüklemeler için `MAX_UPLOAD_MB`).
+- Yanıt başlıkları ([app/headers.py](app/headers.py)): sıkı `Content-Security-Policy` (`default-src 'none'`),
+  `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`, `Permissions-Policy`, HTTPS'te `Strict-Transport-Security`; sayfalarda
+  `Cache-Control: no-store`.
+- Sunucu hataları genel bir sayfa gösterir; ayrıntılar yalnızca günlüğe yazılır.
+
+## Sınırlar
+
+- Ekran görüntüsü, fotoğraf ve çıktılarda yalnızca görünür filigran kalır.
+- PDF araçlarını bilen biri izleri temizlemeye çalışabilir.
+- E-posta ile parola sıfırlama yoktur.
+- E-posta adresleri doğrulanmaz; onay verirken kişiyi siz kontrol edin.
+- Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderir; bu durumda başka siteden gelen indirme
+  bağlantısı ayırt edilemez.
+- IPv6 adresleri sık değişebilir; IP başına sınırlar adres değiştirmeye karşı tam koruma sağlamaz.
+- Veritabanı olarak yalnızca SQLite denenmiştir.
 
 ## Yerel geliştirme
 
@@ -245,58 +615,43 @@ python -m app.cli create-admin --email admin@example.com --name "Ad Soyad"
 uvicorn app.main:app --reload
 ```
 
-Testler: `pytest`. LibreOffice kurulu değilse dönüştürme testleri atlanır ve yalnızca PDF
-yüklenebilir.
+Testler: `pytest`. LibreOffice kurulu değilse dönüştürme testleri atlanır ve yalnızca PDF yüklenebilir.
 
-Filigranı web olmadan denemek (sonuç `storage/sample/filigranli.pdf`):
+Filigranı web uygulaması olmadan denemek (sonuç `storage/sample/filigranli.pdf`):
 
 ```bash
 python -m app.cli watermark-sample
 python -m app.cli watermark-sample --input ders.pdf --output sonuc.pdf --name "Ad Soyad" --student-no 123
 ```
 
-Model değişikliği sonrası:
+Model değiştikten sonra:
 
 ```bash
 alembic revision --autogenerate -m "aciklama"
 alembic upgrade head
 ```
 
-## Güvenlik
+## Sorun giderme
 
-- Parolalar argon2id ile özetlenir (10-128 karakter).
-- Sunucu tarafı oturum; çerez imzalı, `HttpOnly`, `Secure`, `SameSite=Lax`.
-- Tüm POST istekleri CSRF denetiminden geçer. İndirme bağlantıları başka sitelerden açılamaz
-  (`Sec-Fetch-Site` / `Referer` denetimi).
-- Sınırlar: IP + e-posta başına 15 dakikada 5 hatalı giriş; IP başına 15 dakikada 50 hatalı giriş ve
-  saatte 30 kayıt; kullanıcı başına saatte 30 indirme.
-- Yüklenen dosyalar web kökü dışında, rastgele adlarla tutulur; yalnızca yetki denetimli adresten
-  indirilir.
-- Başlıklar ([app/headers.py](app/headers.py)): `Content-Security-Policy` (varsayılan her şey
-  kapalı), `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`,
-  `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Permissions-Policy`, HTTPS'te
-  `Strict-Transport-Security`; sayfalarda `Cache-Control: no-store`.
-
-### Sınırlar
-
-- Ekran görüntüsü, fotoğraf veya çıktıda yalnızca görünür filigran kalır.
-- PDF araçlarını bilen biri izleri temizlemeye çalışabilir.
-- Parola sıfırlama (e-posta ile) yoktur.
-- E-posta adresleri doğrulanmaz; onay verirken kişiyi siz kontrol edin.
-- Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderirse, başka siteden gelen indirme
-  bağlantısı ayırt edilemez.
-- Veritabanı olarak yalnızca SQLite denenmiştir.
+| Belirti | Olası neden |
+|---|---|
+| Konteyner sürekli yeniden başlıyor | `SECRET_KEY` eksik, kısa veya `change-me`. `docker compose logs web` ile bakın. |
+| Giriş yapılıyor ama giriş sayfasına dönülüyor | Site HTTP ile açılıyor; `Secure` çerez gönderilmiyor. HTTPS kullanın. `COOKIE_SECURE=false` yalnızca yerel geliştirmede. |
+| "Form doğrulanamadı" | Sayfa uzun süre açık kalmış; yenileyin. |
+| Word/PowerPoint yüklenemiyor | Dosya bozuk veya parolalı ya da dönüştürme süresi aşıldı. Docker dışında LibreOffice eksik olabilir. |
+| Yönetici parolası unutuldu | `create-admin` ile yeni bir yönetici oluşturup eskisini engelleyin. |
+| `port is already allocated` | 8000 portunu başka bir program veya eski bir kurulum kullanıyor. |
 
 ## Yayın öncesi kontrol listesi
 
-- [ ] **Lisans (AGPL):** `SOURCE_CODE_URL` adresi site kullanıcılarına **açık** olmalı ve çalışan
-      sürümle aynı kodu göstermelidir. Depo private ise bağlantı kullanıcılar için çalışmaz.
-- [ ] **KVKK:** [Aydınlatma metni](app/templates/kvkk.html) taslaktır; hukuki sebepleri ve hesap
-      bilgilerinin saklama süresini bir uzmana kontrol ettirin. `KVKK_CONTROLLER_NAME` ve
-      `KVKK_CONTACT_EMAIL` değerlerinin sunucudaki `.env` dosyasında dolu olduğunu doğrulayın.
+- [ ] **Lisans (AGPL):** `SOURCE_CODE_URL` adresi kullanıcılara açık olmalı ve çalışan sürümle aynı kodu
+      göstermelidir. Depo private ise bağlantı çalışmaz.
+- [ ] **KVKK:** [Aydınlatma metni](app/templates/kvkk.html) taslaktır; hukuki sebepleri ve hesap bilgilerinin
+      saklama süresini bir uzmana kontrol ettirin. `KVKK_CONTROLLER_NAME` ve `KVKK_CONTACT_EMAIL` sunucudaki
+      `.env` dosyasında dolu olmalı.
 - [ ] `.env`: yeni ve güçlü `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
 - [ ] HTTPS ters vekil kuruldu, `FORWARDED_ALLOW_IPS` ayarlandı ve gerçek IP görünüyor.
-- [ ] Deneme hesapları ve deneme dokümanları temizlendi (temiz bir volume ile başlamak en kolayı).
+- [ ] Deneme hesapları ve dokümanları temizlendi (temiz bir volume ile başlamak en kolayı).
 - [ ] Yedekleme planlandı ve geri yükleme bir kez denendi.
 - [ ] Docker ve Python bağımlılıkları için güvenlik güncellemeleri takip ediliyor.
 
@@ -304,8 +659,8 @@ alembic upgrade head
 
 Copyright (C) 2026 Orkun Keçeli
 
-Bu program özgür yazılımdır; GNU Affero Genel Kamu Lisansı'nın 3. sürümü veya (tercihinize göre)
-daha sonraki bir sürümü koşullarıyla dağıtabilir ve değiştirebilirsiniz. Program hiçbir garanti
-verilmeden sunulur. Tam metin: [LICENSE](LICENSE).
+Bu program özgür yazılımdır; GNU Affero Genel Kamu Lisansı'nın 3. sürümü veya (tercihinize göre) daha sonraki
+bir sürümü koşullarıyla dağıtabilir ve değiştirebilirsiniz. Program hiçbir garanti verilmeden sunulur.
+Tam metin: [LICENSE](LICENSE).
 
 PDF işleme için kullanılan [PyMuPDF](https://github.com/pymupdf/PyMuPDF) AGPL-3.0 lisanslıdır.
