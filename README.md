@@ -24,6 +24,26 @@ Tarayıcı: http://127.0.0.1:8000
 
 Testler: `pytest`
 
+## Kullanım
+
+1. `create-admin` ile ilk yöneticiyi oluşturun.
+2. Öğrenciler `/register` sayfasından kayıt olur (durum: onay bekliyor).
+3. Yönetici `/admin/users` sayfasından onaylar veya engeller.
+
+Yayına almadan önce `.env` içinde `KVKK_CONTROLLER_NAME` ve `KVKK_CONTACT_EMAIL` değerlerini
+doldurun ve aydınlatma metnini ([app/templates/kvkk.html](app/templates/kvkk.html)) bir uzmana
+kontrol ettirin.
+
+Oturum çerezi `Secure` işaretlidir. `127.0.0.1` / `localhost` dışındaki bir adresten düz HTTP ile
+deneme yapacaksanız (veya tarayıcınız çerezi kabul etmezse, ör. Safari) yalnızca geliştirme
+ortamında `COOKIE_SECURE=false` yapın.
+
+Giriş ve kayıt sınırlarının sayaçları bellekte tutulur: uygulama tek süreçle çalıştırılmalıdır.
+
+IP başına sınırlar için uygulamanın gerçek istemci IP'sini görmesi gerekir. Ters vekil sunucu
+(nginx vb.) arkasında `FORWARDED_ALLOW_IPS` ortam değişkenine vekil sunucunun adresini verin;
+aksi halde tüm kullanıcılar tek IP gibi görünür ve aynı sınırı paylaşır.
+
 ## Docker
 
 ```bash

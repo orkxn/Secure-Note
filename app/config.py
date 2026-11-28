@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("storage")
     max_upload_mb: int = Field(default=50, gt=0)
 
+    # A session ends after this much inactivity, and in any case after session_max_days.
+    session_idle_minutes: int = Field(default=480, gt=0)
+    session_max_days: int = Field(default=7, gt=0)
+    # Secure cookies are only sent over HTTPS (browsers make an exception for localhost).
+    cookie_secure: bool = True
+
+    # Shown in the privacy notice (/kvkk).
+    kvkk_controller_name: str = "[VERİ SORUMLUSU]"
+    kvkk_contact_email: str = "[İLETİŞİM E-POSTASI]"
+
     @field_validator("secret_key")
     @classmethod
     def _reject_placeholder(cls, value: str) -> str:

@@ -4,14 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css').path }}">
 </head>
 <body>
   <header class="site-header">
     <a class="brand" href="/">{{ app_name }}</a>
+    <nav>
+      {% if current_user %}
+        {% if current_user.is_admin and current_user.is_active %}<a href="/admin/users">Kullanıcılar</a>{% endif %}
+        <span class="muted">{{ current_user.full_name }}</span>
+        <form method="post" action="/logout">
+          {% include "_csrf.html" %}
+          <button type="submit" class="link">Çıkış</button>
+        </form>
+      {% else %}
+        <a href="/login">Giriş</a>
+        <a href="/register">Kayıt ol</a>
+      {% endif %}
+    </nav>
   </header>
   <main class="container">
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer"><a href="/kvkk">KVKK Aydınlatma Metni</a></footer>
 </body>
 </html>

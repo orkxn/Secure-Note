@@ -8,5 +8,9 @@ SQLAlchemy==2.1.9
 alembic==1.20.1
 # Configuration from .env / environment
 pydantic-settings==2.16.3
+# HTML form parsing (required by FastAPI for form posts and, later, file uploads)
+python-multipart==0.0.34
 # Password hashing (argon2id)
 argon2-cffi==25.1.0
+# Timezone database for zoneinfo (Windows ships none)
+tzdata; sys_platform == "win32"

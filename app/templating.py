@@ -1,0 +1,30 @@
+"""Shared Jinja2 environment."""
+
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import Request
+from fastapi.templating import Jinja2Templates
+
+from app.config import get_settings
+
+BASE_DIR = Path(__file__).resolve().parent
+LOCAL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def _request_context(request: Request) -> dict:
+    return {
+        "current_user": getattr(request.state, "user", None),
+        "csrf_token": getattr(request.state, "csrf_token", ""),
+    }
+
+
+def local_datetime(value: datetime | None) -> str:
+    """Stored UTC timestamp -> Turkish local time for display."""
+    return value.astimezone(LOCAL_TZ).strftime("%d.%m.%Y %H:%M") if value else "-"
+
+
+templates = Jinja2Templates(directory=BASE_DIR / "templates", context_processors=[_request_context])
+templates.env.globals["app_name"] = get_settings().app_name
+templates.env.filters["localtime"] = local_datetime

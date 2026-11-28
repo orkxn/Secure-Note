@@ -101,7 +101,7 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 
 - Parolalar argon2id; minimum 10 karakter.
 - Tüm POST formlarında CSRF koruması.
-- Login denemelerinde rate limit (örn. IP + email başına 15 dakikada 5 hatalı deneme).
+- Login denemelerinde rate limit (örn. IP + email başına 15 dakikada 5 hatalı deneme). Ayrıca IP başına geniş bir üst sınır (15 dakikada 50 hatalı giriş, saatte 30 kayıt başvurusu).
 - İndirmede rate limit (örn. kullanıcı başına saatte 30 indirme). Toplu indirme girişimini admin panelinde işaretle.
 - Yüklenen dosyalar web kök dizininin **dışında**, rastgele dosya adlarıyla saklanır. Dosyalara sadece yetki kontrolü yapan endpoint üzerinden erişilir. Statik dosya olarak asla servis edilmez.
 - Path traversal'a karşı kullanıcıdan gelen dosya adı asla dosya yolu olarak kullanılmaz.
@@ -154,7 +154,7 @@ Projeyi aşağıdaki fazlarla geliştir. **Her fazın sonunda dur, ne yaptığı
 - **Faz 1:** Proje iskeleti, config, veritabanı modelleri, Alembic, `create-admin` CLI, Docker kurulumu. Uygulama ayağa kalkıp boş bir sayfa göstersin.
 - **Faz 2:** Kayıt, giriş/çıkış, session, CSRF, rate limit, KVKK sayfası, admin kullanıcı onay ekranı.
 - **Faz 3:** `watermark.py` + `codes.py` + testleri (web'den bağımsız). Bir komutla örnek bir PDF'i filigranlayıp sonucu görebileyim.
-- **Faz 4:** Admin doküman yükleme + LibreOffice dönüştürme + doküman listesi + filigranlı indirme + indirme logları.
+- **Faz 4:** Admin doküman yükleme + LibreOffice dönüştürme + doküman listesi + filigranlı indirme + indirme logları + profil ve parola değiştirme (`/account`).
 - **Faz 5:** Sızıntı soruşturma sayfası + uçtan uca testler.
 - **Faz 6:** Güvenlik başlıklarının gözden geçirilmesi, README (kurulum, yedekleme, deploy notları).
 

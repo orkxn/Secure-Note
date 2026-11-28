@@ -14,15 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.models import User, UserRole, UserStatus
-from app.security import PasswordPolicyError, hash_password, validate_password
+from app.security import PasswordPolicyError, hash_password, normalize_email, validate_password
 
 
 class CLIError(Exception):
     pass
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 def create_admin(db: Session, email: str, full_name: str, password: str) -> User:

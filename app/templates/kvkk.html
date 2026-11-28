@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}KVKK Aydınlatma Metni · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>KVKK Aydınlatma Metni</h1>
+  <p>6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında, veri sorumlusu sıfatıyla
+     <strong>{{ controller }}</strong> tarafından hazırlanmıştır.</p>
+
+  <h2>Dosyalar kişiye özel işaretlenir</h2>
+  <p><strong>Bu siteden indirdiğiniz her dosya size özel üretilir.</strong> Dosyanın içine
+     adınız soyadınız, öğrenci numaranız, indirme tarihi ve her indirmeye özel bir kod işlenir.
+     Bu izlerin bir kısmı sayfada görünür, bir kısmı görünmez (gizli metin ve dosya üst verisi).
+     Dosya izinsiz paylaşılırsa bu izlerle indiren kişi tespit edilebilir.</p>
+
+  <h2>İndirmeler kayıt altına alınır</h2>
+  <p><strong>Her indirme loglanır:</strong> indirme kodu, kullanıcı hesabı, doküman, tarih ve saat,
+     IP adresi ve tarayıcı bilgisi (user-agent).</p>
+
+  <h2>İşlenen veriler</h2>
+  <ul>
+    <li>Kimlik ve iletişim: ad soyad, e-posta, öğrenci numarası</li>
+    <li>İşlem güvenliği: parolanın geri döndürülemez özeti (parolanız düz metin saklanmaz),
+        giriş zamanı, oturum bilgisi, indirme kayıtları</li>
+  </ul>
+
+  <h2>Çerezler</h2>
+  <p>Yalnızca oturumun açık kalması ve formların güvenliği için zorunlu çerezler kullanılır.</p>
+
+  <h2>İşleme amaçları ve hukuki sebep</h2>
+  <p>Veriler; hesabınızı oluşturmak ve doğrulamak, ders notlarını yalnızca onaylı kullanıcılara
+     sunmak, izinsiz paylaşımı caydırmak ve paylaşımın kaynağını tespit etmek amacıyla otomatik
+     yollarla toplanır. Hukuki sebepler KVKK madde 5/2 kapsamında bir sözleşmenin kurulması veya
+     ifası, bir hakkın tesisi ve korunması ile veri sorumlusunun meşru menfaatidir.</p>
+
+  <h2>Aktarım ve saklama</h2>
+  <p>Kullanıcı bilgilerini yalnızca site yöneticisi görür. Veriler, yasal yükümlülükler dışında
+     üçüncü kişilerle paylaşılmaz; yalnızca bir ihlalin takibi için gerektiğinde yetkili
+     mercilere iletilebilir. Veriler, işleme amacının gerektirdiği süre boyunca saklanır.</p>
+
+  <h2>Haklarınız</h2>
+  <p>KVKK madde 11 uyarınca verilerinizin işlenip işlenmediğini öğrenme, bilgi isteme,
+     düzeltilmesini veya silinmesini isteme ve işlemeye itiraz etme haklarına sahipsiniz.
+     Başvurularınız için: <strong>{{ contact }}</strong></p>
+{% endblock %}

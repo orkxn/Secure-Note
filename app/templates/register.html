@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Kayıt · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>Kayıt ol</h1>
+  {% if errors %}
+    <ul class="alert" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% endif %}
+  <form method="post" action="/register" class="card">
+    {% include "_csrf.html" %}
+    <label>Ad Soyad
+      <input name="full_name" value="{{ values.full_name }}" required minlength="3" maxlength="200" autocomplete="name">
+    </label>
+    <label>E-posta
+      <input type="email" name="email" value="{{ values.email }}" required maxlength="255" autocomplete="email">
+    </label>
+    <label>Öğrenci No
+      <input name="student_no" value="{{ values.student_no }}" required minlength="3" maxlength="50">
+    </label>
+    <label>Parola (en az 10 karakter)
+      <input type="password" name="password" required minlength="10" maxlength="128" autocomplete="new-password">
+    </label>
+    <label>Parola (tekrar)
+      <input type="password" name="password_confirm" required minlength="10" maxlength="128" autocomplete="new-password">
+    </label>
+    <div class="notice">
+      İndirdiğiniz her dosyaya adınız, öğrenci numaranız ve size özel bir indirme kodu işlenir;
+      indirmeleriniz kayıt altına alınır. Ayrıntılar:
+      <a href="/kvkk" target="_blank" rel="noopener">KVKK Aydınlatma Metni</a>.
+    </div>
+    <label class="check">
+      <input type="checkbox" name="kvkk" value="1" required>
+      Aydınlatma metnini okudum ve anladım.
+    </label>
+    <button type="submit">Kayıt ol</button>
+  </form>
+{% endblock %}

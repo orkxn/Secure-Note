@@ -1,25 +1,48 @@
-"""Security helpers.
+"""Security helpers: passwords, sessions, CSRF, rate limiting and authorization dependencies."""
 
-Phase 1 contains only password hashing. Sessions, CSRF, rate limiting and the
-authorization dependencies are added in Phase 2.
-"""
+import hashlib
+import hmac
+import secrets
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Hashable
+from datetime import timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from fastapi import Depends, HTTPException, Request, Response
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.models import User, UserSession, utcnow
+
+# --- Passwords ---------------------------------------------------------------
 
 MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 128  # bounds the work an anonymous request can cause
 
 # argon2-cffi's PasswordHasher uses argon2id with OWASP-recommended defaults.
 _hasher = PasswordHasher()
+# Verified when the e-mail is unknown, so response time does not reveal which accounts exist.
+_DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(32))
 
 
 class PasswordPolicyError(ValueError):
     pass
 
 
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
 def validate_password(password: str) -> None:
     if len(password) < MIN_PASSWORD_LENGTH:
         raise PasswordPolicyError(f"Parola en az {MIN_PASSWORD_LENGTH} karakter olmalıdır.")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise PasswordPolicyError(f"Parola en fazla {MAX_PASSWORD_LENGTH} karakter olabilir.")
 
 
 def hash_password(password: str) -> str:
@@ -36,3 +59,260 @@ def verify_password(password_hash: str, password: str) -> bool:
 def needs_rehash(password_hash: str) -> bool:
     """True when the hash was made with weaker parameters than the current defaults."""
     return _hasher.check_needs_rehash(password_hash)
+
+
+def authenticate(db: Session, email: str, password: str) -> User | None:
+    """Return the user if the credentials are correct (regardless of account status)."""
+    if len(password) > MAX_PASSWORD_LENGTH:
+        return None
+    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+    if user is None:
+        verify_password(_DUMMY_HASH, password)
+        return None
+    if not verify_password(user.password_hash, password):
+        return None
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
+    return user
+
+
+# --- Signed cookies ----------------------------------------------------------
+
+SESSION_COOKIE = "session"
+CSRF_SEED_COOKIE = "csrf_seed"
+_TOUCH_INTERVAL = timedelta(minutes=1)
+
+
+def _mac(purpose: str, value: str) -> str:
+    # `purpose` separates the uses of SECRET_KEY: a MAC made for one cannot be replayed as another.
+    key = get_settings().secret_key.encode()
+    return hmac.new(key, f"{purpose}:{value}".encode(), hashlib.sha256).hexdigest()
+
+
+def sign(purpose: str, value: str) -> str:
+    return f"{value}.{_mac(purpose, value)}"
+
+
+def unsign(purpose: str, signed: str | None) -> str | None:
+    if not signed or "." not in signed:
+        return None
+    value, signature = signed.rsplit(".", 1)
+    if not hmac.compare_digest(signature.encode(), _mac(purpose, value).encode()):
+        return None
+    return value
+
+
+def set_cookie(response: Response, name: str, value: str, max_age: int | None = None) -> None:
+    response.set_cookie(
+        name,
+        value,
+        max_age=max_age,
+        path="/",
+        httponly=True,
+        secure=get_settings().cookie_secure,
+        samesite="lax",
+    )
+
+
+def delete_cookie(response: Response, name: str) -> None:
+    response.delete_cookie(
+        name, path="/", httponly=True, secure=get_settings().cookie_secure, samesite="lax"
+    )
+
+
+# --- Server-side sessions ----------------------------------------------------
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def start_session(db: Session, response: Response, request: Request, user: User) -> None:
+    """Create a fresh session (a new token on every login prevents session fixation)."""
+    settings = get_settings()
+    now = utcnow()
+    old: UserSession | None = getattr(request.state, "session", None)
+    if old is not None:
+        db.delete(old)
+    db.execute(delete(UserSession).where(UserSession.expires_at <= now))
+
+    token = secrets.token_urlsafe(32)
+    lifetime = timedelta(days=settings.session_max_days)
+    db.add(
+        UserSession(
+            token_hash=_token_hash(token),
+            user_id=user.id,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + lifetime,
+        )
+    )
+    user.last_login_at = now
+    db.commit()
+    set_cookie(
+        response, SESSION_COOKIE, sign("session", token), max_age=int(lifetime.total_seconds())
+    )
+    delete_cookie(response, CSRF_SEED_COOKIE)
+
+
+def end_session(db: Session, response: Response, request: Request) -> None:
+    session: UserSession | None = getattr(request.state, "session", None)
+    if session is not None:
+        db.delete(session)
+        db.commit()
+    delete_cookie(response, SESSION_COOKIE)
+
+
+def end_all_sessions(db: Session, user_id: int) -> None:
+    """Log a user out everywhere. The caller commits."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
+def _find_session(db: Session, token: str) -> UserSession | None:
+    session = db.scalar(select(UserSession).where(UserSession.token_hash == _token_hash(token)))
+    if session is None:
+        return None
+    now = utcnow()
+    idle_limit = timedelta(minutes=get_settings().session_idle_minutes)
+    if now >= session.expires_at or now - session.last_seen_at >= idle_limit:
+        db.delete(session)
+        db.commit()
+        return None
+    if now - session.last_seen_at >= _TOUCH_INTERVAL:
+        session.last_seen_at = now
+        db.commit()
+    return session
+
+
+def load_session(request: Request, db: Session = Depends(get_db)) -> None:
+    """Resolve the session cookie and derive the CSRF token for this request."""
+    token = unsign("session", request.cookies.get(SESSION_COOKIE))
+    session = _find_session(db, token) if token else None
+    request.state.session = session
+    request.state.user = session.user if session else None
+
+    if session is not None:
+        request.state.csrf_token = _mac("csrf", token)
+        return
+
+    # Anonymous visitors (login/register forms): the token is bound to a signed random cookie.
+    seed = unsign("csrf-seed", request.cookies.get(CSRF_SEED_COOKIE))
+    if seed is None:
+        seed = secrets.token_urlsafe(32)
+        request.state.new_csrf_seed = sign("csrf-seed", seed)
+    request.state.csrf_token = _mac("csrf", seed)
+
+
+# --- CSRF --------------------------------------------------------------------
+
+CSRF_FIELD = "csrf_token"
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+
+
+async def csrf_protect(request: Request, _: None = Depends(load_session)) -> None:
+    """App-wide dependency, so no POST endpoint can forget the check."""
+    if request.method in _SAFE_METHODS:
+        return
+    form = await request.form()
+    sent = form.get(CSRF_FIELD)
+    expected: str = request.state.csrf_token
+    if not isinstance(sent, str) or not hmac.compare_digest(sent.encode(), expected.encode()):
+        raise HTTPException(
+            status_code=403, detail="Form doğrulanamadı. Sayfayı yenileyip tekrar deneyin."
+        )
+
+
+# --- Authorization -----------------------------------------------------------
+
+
+class LoginRequired(Exception):
+    """Handled in main.py by redirecting to the login page."""
+
+
+def require_active_user(request: Request) -> User:
+    user: User | None = getattr(request.state, "user", None)
+    if user is None:
+        raise LoginRequired()
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Hesabınız aktif değil.")
+    return user
+
+
+def require_admin(user: User = Depends(require_active_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Bu sayfaya erişim yetkiniz yok.")
+    return user
+
+
+# --- Rate limiting -----------------------------------------------------------
+
+
+class RateLimiter:
+    """Sliding-window limiter kept in memory.
+
+    Good for a single server process. It resets on restart; with several
+    processes it would have to move to the database or Redis.
+    """
+
+    def __init__(
+        self, limit: int, window_seconds: float, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.limit = limit
+        self.window = window_seconds
+        self._clock = clock
+        self._hits: dict[Hashable, deque[float]] = {}
+        self._lock = threading.Lock()
+        self._next_sweep = clock() + window_seconds
+
+    def hit(self, key: Hashable) -> bool:
+        """Record an attempt. Returns False (and records nothing) if the limit is reached.
+
+        Checking and recording happen under one lock, so parallel requests cannot
+        slip past the limit.
+        """
+        with self._lock:
+            now = self._clock()
+            self._sweep(now)
+            hits = self._hits.setdefault(key, deque())
+            while hits and now - hits[0] >= self.window:
+                hits.popleft()
+            if len(hits) >= self.limit:
+                return False
+            hits.append(now)
+            return True
+
+    def undo(self, key: Hashable) -> None:
+        """Take back the latest attempt, for attempts that should not count after all."""
+        with self._lock:
+            hits = self._hits.get(key)
+            if hits:
+                hits.pop()
+
+    def reset(self, key: Hashable) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+    def _sweep(self, now: float) -> None:
+        # Drop idle keys now and then so memory does not grow without bound.
+        if now < self._next_sweep:
+            return
+        for key in [k for k, v in self._hits.items() if not v or now - v[-1] >= self.window]:
+            del self._hits[key]
+        self._next_sweep = now + self.window
+
+
+# 5 failed logins per 15 minutes per (IP, e-mail). A successful login clears the counter.
+login_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
+
+# Wider per-IP limits against password spraying and sign-up floods. They are generous
+# because a whole school or dormitory may share one public address.
+login_ip_limiter = RateLimiter(limit=50, window_seconds=15 * 60)
+register_ip_limiter = RateLimiter(limit=30, window_seconds=60 * 60)
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"

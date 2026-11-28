@@ -6,7 +6,7 @@ from alembic import context
 
 from app import models  # noqa: F401  (registers the models on Base.metadata)
 from app.config import get_settings
-from app.db import Base, build_engine
+from app.db import Base, UTCDateTime, build_engine
 
 config = context.config
 if config.config_file_name is not None:
@@ -17,6 +17,13 @@ database_url = get_settings().database_url
 is_sqlite = database_url.startswith("sqlite")
 
 
+def render_item(type_, obj, autogen_context):
+    # Keep migrations independent of application code: render our type as the plain SQL type.
+    if type_ == "type" and isinstance(obj, UTCDateTime):
+        return "sa.DateTime(timezone=True)"
+    return False
+
+
 def run_migrations_offline() -> None:
     """Emit SQL to stdout instead of running it (alembic upgrade --sql)."""
     context.configure(
@@ -25,6 +32,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         render_as_batch=is_sqlite,
+        render_item=render_item,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -38,6 +46,7 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             # SQLite cannot ALTER most things in place; batch mode recreates the table instead.
             render_as_batch=is_sqlite,
+            render_item=render_item,
         )
         with context.begin_transaction():
             context.run_migrations()

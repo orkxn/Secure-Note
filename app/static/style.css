@@ -29,9 +29,43 @@ body {
 }
 
 .container {
-  max-width: 960px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 1.5rem 1rem;
 }
 
 a { color: var(--accent); }
+
+.site-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.site-header nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.site-footer { text-align: center; padding: 1rem; font-size: 0.875rem; }
+.muted { color: var(--muted); }
+
+.card { display: flex; flex-direction: column; gap: 0.9rem; max-width: 26rem; background: #fff;
+  border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+.card label { display: flex; flex-direction: column; gap: 0.25rem; }
+.card label.check { flex-direction: row; align-items: flex-start; gap: 0.5rem; }
+
+input:not([type="checkbox"]):not([type="hidden"]) { font: inherit; padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border); border-radius: 6px; }
+
+button { font: inherit; padding: 0.45rem 0.9rem; border: 1px solid var(--accent); border-radius: 6px;
+  background: var(--accent); color: #fff; cursor: pointer; }
+button.danger { background: #fff; color: #a4262c; border-color: #a4262c; }
+button.link { background: none; border: none; color: var(--accent); padding: 0; text-decoration: underline; }
+
+.alert { background: #fdecec; border: 1px solid #e6a8a8; color: #8a1f1f; border-radius: 6px;
+  padding: 0.6rem 0.9rem; max-width: 26rem; }
+ul.alert { padding-left: 1.75rem; }
+.notice { background: #eef4ff; border: 1px solid #c3d6f5; border-radius: 6px; padding: 0.6rem 0.9rem; font-size: 0.9rem; }
+
+.filters { display: flex; gap: 1rem; flex-wrap: wrap; }
+.filters a[aria-current="page"] { font-weight: 600; text-decoration: none; }
+.table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.actions { display: flex; gap: 0.5rem; }
+.badge { border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.8rem; }
+.badge.pending { background: #fff3cd; }
+.badge.active { background: #d9f2df; }
+.badge.blocked { background: #fbdcdc; }

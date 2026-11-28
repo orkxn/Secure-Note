@@ -13,7 +13,19 @@ os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 import pytest  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
-from app.db import Base, build_engine  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.db import Base, build_engine, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import User, UserRole, UserStatus  # noqa: E402
+from app.security import (  # noqa: E402
+    hash_password,
+    login_ip_limiter,
+    login_limiter,
+    register_ip_limiter,
+)
+
+PASSWORD = "uzun-bir-parola"
 
 
 @pytest.fixture
@@ -27,3 +39,34 @@ def db(tmp_path) -> Session:
     finally:
         session.close()
         engine.dispose()
+
+
+@pytest.fixture
+def client(db):
+    """HTTPS client (cookies are Secure) wired to the per-test database."""
+    factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+
+    def _get_db():
+        with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _get_db
+    for limiter in (login_limiter, login_ip_limiter, register_ip_limiter):
+        limiter.clear()
+    with TestClient(app, base_url="https://testserver", follow_redirects=False) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def make_user(db):
+    def _make(email="ogrenci@example.com", role=UserRole.USER, status=UserStatus.ACTIVE, **extra):
+        user = User(
+            email=email, full_name=extra.pop("full_name", "Test Kullanıcı"),
+            password_hash=hash_password(PASSWORD), role=role, status=status, **extra,
+        )
+        db.add(user)
+        db.commit()
+        return user
+
+    return _make

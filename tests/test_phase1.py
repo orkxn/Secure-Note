@@ -13,13 +13,6 @@ from app.models import Document, Download, User, UserRole, UserStatus
 from app.security import hash_password, verify_password
 
 
-def test_index_page_renders():
-    with TestClient(app) as client:
-        response = client.get("/")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
 def test_api_docs_disabled_when_not_debug():
     with TestClient(app) as client:
         assert client.get("/docs").status_code == 404

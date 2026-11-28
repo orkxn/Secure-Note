@@ -1,0 +1,277 @@
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from app.models import User, UserSession, UserStatus, utcnow
+from app.security import RateLimiter, verify_password
+from tests.helpers import csrf_token, login, post
+
+REGISTRATION = {
+    "full_name": "Ali  Veli",
+    "email": "Ali@Example.com",
+    "student_no": "20230001",
+    "password": "uzun-bir-parola",
+    "password_confirm": "uzun-bir-parola",
+    "kvkk": "1",
+}
+
+
+def register(client, **overrides):
+    return post(client, "/register", {**REGISTRATION, **overrides}, token_page="/register")
+
+
+def all_users(db):
+    db.expire_all()
+    return db.scalars(select(User)).all()
+
+
+# --- Registration ------------------------------------------------------------
+
+
+def test_register_creates_pending_user(client, db):
+    response = register(client)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/register/done"
+    (user,) = all_users(db)
+    assert user.email == "ali@example.com"
+    assert user.full_name == "Ali Veli"
+    assert user.status == UserStatus.PENDING
+    assert not user.is_admin
+    assert user.kvkk_accepted_at is not None
+    assert verify_password(user.password_hash, "uzun-bir-parola")
+
+
+def test_register_ignores_injected_role_and_status(client, db):
+    register(client, role="admin", status="active")
+    (user,) = all_users(db)
+    assert not user.is_admin
+    assert user.status == UserStatus.PENDING
+
+
+def test_register_validation(client, db):
+    bad_inputs = [
+        {"kvkk": ""},
+        {"student_no": ""},
+        {"email": "not-an-email"},
+        {"password": "kisa", "password_confirm": "kisa"},
+        {"password_confirm": "baska-bir-parola"},
+        {"full_name": "A"},
+    ]
+    for overrides in bad_inputs:
+        assert register(client, **overrides).status_code == 400, overrides
+    assert all_users(db) == []
+
+
+def test_register_does_not_reveal_existing_accounts(client, db):
+    first = register(client)
+    same_email = register(client, student_no="999999")
+    same_number = register(client, email="other@example.com")
+    for response in (same_email, same_number):
+        assert response.status_code == first.status_code
+        assert response.headers["location"] == first.headers["location"]
+    assert len(all_users(db)) == 1
+
+
+# --- Login / logout ----------------------------------------------------------
+
+
+def test_login_and_logout(client, db, make_user):
+    make_user()
+    response = login(client, "OGRENCI@example.com ")
+    assert response.status_code == 303
+    cookie = next(
+        c for c in response.headers.get_list("set-cookie") if c.startswith("session=")
+    ).lower()
+    assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+    assert client.get("/").status_code == 200
+
+    old_cookie = client.cookies.get("session")
+    assert post(client, "/logout").status_code == 303
+    assert db.scalars(select(UserSession)).all() == []
+    # The old cookie is useless once the server-side session is gone.
+    client.cookies.set("session", old_cookie)
+    assert client.get("/").headers["location"] == "/login"
+
+
+def test_database_does_not_store_session_token(client, db, make_user):
+    make_user()
+    login(client, "ogrenci@example.com")
+    token = client.cookies.get("session").split(".")[0]
+    (session,) = db.scalars(select(UserSession)).all()
+    assert session.token_hash != token
+
+
+def test_login_error_is_generic(client, make_user):
+    make_user()
+    wrong_password = login(client, "ogrenci@example.com", "yanlis-parola")
+    unknown_email = login(client, "yok@example.com", "yanlis-parola")
+    for response in (wrong_password, unknown_email):
+        assert response.status_code == 401
+        assert "E-posta veya parola hatalı." in response.text
+        assert "session" not in client.cookies
+
+
+def test_pending_and_blocked_users_get_no_session(client, db, make_user):
+    make_user("p@example.com", status=UserStatus.PENDING)
+    make_user("b@example.com", status=UserStatus.BLOCKED)
+    for email, text in (("p@example.com", "onaylanmadı"), ("b@example.com", "engellenmiş")):
+        response = login(client, email)
+        assert response.status_code == 403
+        assert text in response.text
+    assert db.scalars(select(UserSession)).all() == []
+    # With a wrong password the account status is not revealed.
+    assert "onaylanmadı" not in login(client, "p@example.com", "yanlis-parola").text
+
+
+def test_tampered_session_cookie_is_rejected(client, make_user):
+    make_user()
+    login(client, "ogrenci@example.com")
+    token, signature = client.cookies.get("session").split(".")
+    client.cookies.clear()
+    client.cookies.set("session", f"{token}x.{signature}")
+    assert client.get("/").headers["location"] == "/login"
+
+
+def test_session_expires_when_idle(client, db, make_user):
+    make_user()
+    login(client, "ogrenci@example.com")
+    session = db.scalars(select(UserSession)).one()
+    session.last_seen_at = utcnow() - timedelta(hours=8, minutes=1)
+    db.commit()
+    assert client.get("/").headers["location"] == "/login"
+
+
+def test_session_has_absolute_expiry(client, db, make_user):
+    make_user()
+    login(client, "ogrenci@example.com")
+    session = db.scalars(select(UserSession)).one()
+    session.expires_at = utcnow() - timedelta(seconds=1)
+    db.commit()
+    assert client.get("/").headers["location"] == "/login"
+
+
+# --- CSRF --------------------------------------------------------------------
+
+
+def test_post_without_csrf_token_is_rejected(client, db, make_user):
+    make_user()
+    credentials = {"email": "ogrenci@example.com", "password": "uzun-bir-parola"}
+    csrf_token(client)
+    assert client.post("/login", data=credentials).status_code == 403
+    assert client.post("/login", data={**credentials, "csrf_token": "0" * 64}).status_code == 403
+    assert client.post("/register", data=REGISTRATION).status_code == 403
+    assert db.scalars(select(UserSession)).all() == []
+
+
+def test_csrf_token_from_another_visitor_is_rejected(client, make_user):
+    make_user()
+    foreign = csrf_token(client)
+    client.cookies.clear()
+    csrf_token(client)
+    response = client.post(
+        "/login",
+        data={"email": "ogrenci@example.com", "password": "uzun-bir-parola", "csrf_token": foreign},
+    )
+    assert response.status_code == 403
+
+
+def test_logged_in_post_requires_session_bound_token(client, make_user):
+    make_user()
+    anonymous_token = csrf_token(client)
+    login(client, "ogrenci@example.com")
+    assert client.post("/logout", data={"csrf_token": anonymous_token}).status_code == 403
+    assert client.get("/").status_code == 200
+
+
+# --- Rate limiting -----------------------------------------------------------
+
+
+def test_login_rate_limit(client, make_user):
+    make_user()
+    for _ in range(5):
+        assert login(client, "ogrenci@example.com", "yanlis-parola").status_code == 401
+    # Even the correct password is refused while the limit is active.
+    assert login(client, "ogrenci@example.com").status_code == 429
+    # The limit is per e-mail (and IP), so other accounts are unaffected.
+    make_user("diger@example.com")
+    assert login(client, "diger@example.com").status_code == 303
+
+
+def test_successful_login_resets_counter(client, make_user):
+    make_user()
+    for _ in range(2):
+        for _ in range(4):
+            login(client, "ogrenci@example.com", "yanlis-parola")
+        assert login(client, "ogrenci@example.com").status_code == 303
+        post(client, "/logout")
+
+
+def test_rate_limiter_window():
+    now = [0.0]
+    limiter = RateLimiter(limit=2, window_seconds=10, clock=lambda: now[0])
+    assert limiter.hit("a") and limiter.hit("a")
+    assert not limiter.hit("a")
+    assert limiter.hit("b")
+    now[0] = 10.0
+    assert limiter.hit("a")
+
+
+def test_ip_limit_stops_password_spraying(client, make_user):
+    make_user()
+    for number in range(50):
+        assert login(client, f"u{number}@example.com", "yanlis-parola").status_code == 401
+    assert login(client, "u50@example.com", "yanlis-parola").status_code == 429
+    assert login(client, "ogrenci@example.com").status_code == 429
+
+
+def test_successful_and_refused_logins_do_not_fill_ip_quota(client, make_user):
+    make_user()
+    for _ in range(60):
+        assert login(client, "ogrenci@example.com").status_code == 303
+        post(client, "/logout")
+    # One account being hammered is stopped by its own limit, not at the IP's expense.
+    for _ in range(60):
+        login(client, "kurban@example.com", "yanlis-parola")
+    assert login(client, "ogrenci@example.com").status_code == 303
+
+
+def test_own_login_does_not_clear_ip_failures(client, make_user):
+    make_user()
+    for number in range(49):
+        login(client, f"u{number}@example.com", "yanlis-parola")
+    assert login(client, "ogrenci@example.com").status_code == 303
+    post(client, "/logout")
+    assert login(client, "u49@example.com", "yanlis-parola").status_code == 401
+    assert login(client, "u50@example.com", "yanlis-parola").status_code == 429
+
+
+def test_registration_ip_limit(client, db):
+    for _ in range(40):  # invalid forms do not count
+        register(client, kvkk="")
+    for number in range(30):
+        response = register(client, email=f"u{number}@example.com", student_no=f"N{number:04}")
+        assert response.status_code == 303
+    assert register(client, email="son@example.com", student_no="N9999").status_code == 429
+    assert len(all_users(db)) == 30
+
+
+# --- Pages -------------------------------------------------------------------
+
+
+def test_kvkk_page_discloses_marking_and_logging(client):
+    text = client.get("/kvkk").text
+    assert "kişiye özel" in text
+    assert "loglanır" in text
+
+
+def test_security_headers(client):
+    headers = client.get("/login").headers
+    assert "default-src 'self'" in headers["content-security-policy"]
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "same-origin"
+    assert headers["cache-control"] == "no-store"
+
+
+def test_user_input_is_escaped(client):
+    response = register(client, full_name="<script>alert(1)</script>", kvkk="")
+    assert "<script>alert(1)</script>" not in response.text
