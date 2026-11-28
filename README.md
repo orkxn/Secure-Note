@@ -44,6 +44,16 @@ IP başına sınırlar için uygulamanın gerçek istemci IP'sini görmesi gerek
 (nginx vb.) arkasında `FORWARDED_ALLOW_IPS` ortam değişkenine vekil sunucunun adresini verin;
 aksi halde tüm kullanıcılar tek IP gibi görünür ve aynı sınırı paylaşır.
 
+## Filigranı deneme
+
+```bash
+python -m app.cli watermark-sample                      # örnek bir PDF üretip filigranlar
+python -m app.cli watermark-sample --input ders.pdf --output sonuc.pdf --name "Ad Soyad" --student-no 123
+```
+
+Sonuç varsayılan olarak `storage/sample/filigranli.pdf` dosyasına yazılır. Bu yalnızca geliştirme
+içindir: gerçek indirmeler diske kaydedilmez.
+
 ## Docker
 
 ```bash

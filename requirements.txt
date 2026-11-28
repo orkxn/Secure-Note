@@ -14,3 +14,6 @@ python-multipart==0.0.34
 argon2-cffi==25.1.0
 # Timezone database for zoneinfo (Windows ships none)
 tzdata; sys_platform == "win32"
+# PDF watermarking (specified in MIMARI.md). Stay on 1.x: 2.x makes onnxruntime, numpy and
+# other packages mandatory, none of which are needed here.
+pymupdf==1.28.2

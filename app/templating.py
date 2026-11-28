@@ -2,15 +2,14 @@
 
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from app.config import get_settings
+from app.timezones import LOCAL_TZ
 
 BASE_DIR = Path(__file__).resolve().parent
-LOCAL_TZ = ZoneInfo("Europe/Istanbul")
 
 
 def _request_context(request: Request) -> dict:
