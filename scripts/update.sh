@@ -43,6 +43,8 @@ VOLUME="$(docker inspect "$WEB_CONTAINER" \
 log "Yedek alınıyor (volume: $VOLUME, commit: $OLD_COMMIT)"
 mkdir -p "$BACKUP_DIR"
 docker compose stop web
+# From here on the site is down. If anything fails, bring the previous version back up.
+trap 'echo "Hata oluştu, eski sürüm yeniden başlatılıyor." >&2; docker compose start web >/dev/null 2>&1 || true' ERR
 docker run --rm -v "$VOLUME":/data -v "$BACKUP_DIR":/backup alpine \
     tar -czf "/backup/storage-$STAMP.tar.gz" -C /data .
 cp .env "$BACKUP_DIR/env-$STAMP.bak"
@@ -66,6 +68,7 @@ docker compose up --build -d
 log "Saglik kontrolu (en fazla 2 dakika)"
 for _ in $(seq 1 40); do
     if curl -sf -m 5 "$HEALTH_URL" >/dev/null 2>&1; then
+        trap - ERR  # the site is up again; later failures are not ours to undo
         echo "Uygulama yanit veriyor."
         log "Guncelleme tamamlandi: $OLD_COMMIT -> $NEW_COMMIT"
         echo "Simdi bir giris yapip bir notu indirerek kontrol edin."
