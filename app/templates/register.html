@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Kayıt · {{ app_name }}{% endblock %}
 {% block content %}
+  <div class="auth">
   <h1>Kayıt ol</h1>
+  <p class="muted">Hesabınız yönetici onayından sonra açılır.</p>
   {% if errors %}
     <ul class="alert" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
   {% endif %}
@@ -33,4 +35,5 @@
     </label>
     <button type="submit">Kayıt ol</button>
   </form>
+  </div>
 {% endblock %}

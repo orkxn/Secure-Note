@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import timedelta
 
@@ -310,6 +311,15 @@ def test_csp_allows_same_origin_requests_only(client):
     csp = client.get("/login").headers["content-security-policy"]
     assert "connect-src 'self'" in csp
     assert "default-src 'none'" in csp
+
+
+def test_static_files_are_versioned_by_content(client):
+    page = client.get("/login").text
+    for name in ("style.css", "favicon.svg"):
+        content = (BASE_DIR / "static" / name).read_bytes()
+        url = f"/static/{name}?v={hashlib.sha256(content).hexdigest()[:12]}"
+        assert url in page
+        assert client.get(url).status_code == 200
 
 
 def test_no_hsts_over_plain_http(client):

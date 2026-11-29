@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Not yükle · {{ app_name }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Not yükle</h1>
+      <p>Yüklediğiniz not hemen tüm onaylı kullanıcılara açılır.</p>
+    </div>
+  </div>
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/upload" enctype="multipart/form-data" class="card wide">
+    {% include "_csrf.html" %}
+    <label>Başlık
+      <input name="title" value="{{ values.title }}" required maxlength="255" placeholder="Örn. Türev uygulamaları">
+    </label>
+    <label>Ders adı / kodu
+      <input name="course" value="{{ values.course }}" required maxlength="100" placeholder="Örn. MAT101">
+    </label>
+    <label><span>Açıklama <span class="hint">(isteğe bağlı)</span></span>
+      <textarea name="description" rows="3" maxlength="2000">{{ values.description }}</textarea>
+    </label>
+    <label>Dosya
+      <input type="file" name="file" required accept="{{ extensions | join(',') }}">
+      <span class="hint">{{ extensions | join(", ") }} · en fazla {{ max_upload_mb }} MB
+        {% if daily_limit %} · günde en fazla {{ daily_limit }} not{% endif %}</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="show_name" value="1" {% if values.show_name %}checked{% endif %}>
+      <span>Adım soyadım not kartında diğer kullanıcılara görünsün.</span>
+    </label>
+    <div class="notice">
+      Yalnızca paylaşma hakkınız olan içerikleri yükleyin. Yönetici yükleyeni her zaman görür ve
+      uygunsuz notları yayından kaldırabilir. İndirilen kopyalar kişiye özel işaretlenir.
+    </div>
+    <button type="submit">Yükle ve yayınla</button>
+    <span class="hint">Word ve PowerPoint dosyalarının dönüştürülmesi bir dakikaya kadar sürebilir.</span>
+  </form>
+{% endblock %}

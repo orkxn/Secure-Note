@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
+  <div class="auth">
   <h1>Hata {{ status_code }}</h1>
   <p>{{ message }}</p>
-  <p><a href="/">Ana sayfaya dön</a></p>
+  <p><a class="button" href="/">Ana sayfaya dön</a></p>
+  </div>
 {% endblock %}

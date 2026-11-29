@@ -45,11 +45,11 @@ def stored_files(storage):
 
 
 def upload(client, data=None, filename="ders.pdf", **fields):
-    token = csrf_token(client, "/admin/documents")
+    token = csrf_token(client, "/upload")
     form = {"title": "Türev", "course": "MAT101", "description": "Hafta 1", "csrf_token": token}
     form.update(fields)
     content = sample_pdf() if data is None else data
-    return client.post("/admin/documents", data=form, files={"file": (filename, content)})
+    return client.post("/upload", data=form, files={"file": (filename, content)})
 
 
 @pytest.fixture
@@ -80,7 +80,9 @@ def test_upload_pdf(client, db, admin, storage):
     assert doc.original_path.startswith("originals/") and "Ders" not in doc.original_path
     assert doc.master_pdf_path.startswith("masters/")
     assert (storage / doc.original_path).read_bytes() == original
-    assert (storage / doc.master_pdf_path).read_bytes() == original
+    with pymupdf.open(storage / doc.master_pdf_path) as master:
+        assert master.page_count == 3
+        assert "Lecture page 1" in master[0].get_text()
     assert len(stored_files(storage)) == 2
     assert "Türev" in client.get("/admin/documents").text
 
@@ -158,6 +160,7 @@ def test_conversion_failure_saves_nothing(client, db, admin, storage, monkeypatc
 
     monkeypatch.setattr(library, "convert_to_pdf", fail)
     monkeypatch.setattr(library, "checked_extension", lambda *_: ".docx")
+    monkeypatch.setattr(library, "check_no_external_content", lambda _data: None)
     login(client, admin.email)
     response = upload(client, b"whatever", filename="a.docx")
     assert response.status_code == 400
@@ -170,15 +173,10 @@ def test_only_admin_manages_documents(client, db, student, document):
     login(client, student.email)
     assert client.get("/admin/documents").status_code == 403
     assert client.get("/admin/downloads").status_code == 403
-    assert post(client, f"/admin/documents/{document.id}/deactivate").status_code == 403
-    token = csrf_token(client, "/")
-    response = client.post(
-        "/admin/documents",
-        data={"title": "x", "course": "y", "csrf_token": token},
-        files={"file": ("a.pdf", sample_pdf())},
-    )
-    assert response.status_code == 403
-    assert len(db.scalars(select(Document)).all()) == 1
+    for action in ("deactivate", "activate"):
+        assert post(client, f"/admin/documents/{document.id}/{action}").status_code == 403
+    db.refresh(document)
+    assert document.is_active
 
 
 # --- List --------------------------------------------------------------------
@@ -192,12 +190,12 @@ def test_list_grouping_and_search(client, admin, student):
     login(client, student.email)
 
     page = client.get("/").text
-    assert page.index("<h2>FİZ101</h2>") < page.index("<h2>MAT102</h2>")
+    assert page.index(">FİZ101 <span") < page.index(">MAT102 <span")
     for query in ("integral", "İNTEGRAL", "mat102"):
         result = client.get("/", params={"q": query}).text
         assert "İntegral Notları" in result and "Kinematik" not in result, query
     assert "Kinematik" in client.get("/", params={"q": "HAREKET"}).text
-    assert "eşleşen doküman yok" in client.get("/", params={"q": "yokboyle"}).text
+    assert "eşleşen not yok" in client.get("/", params={"q": "yokboyle"}).text
 
 
 def test_deactivated_document_is_hidden_and_not_downloadable(client, db, admin, student, document):

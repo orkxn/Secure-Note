@@ -196,6 +196,53 @@ def open_pdf_locked(data: bytes) -> Iterator[pymupdf.Document]:
         yield doc
 
 
+_SAFE_LINK_PREFIXES = ("http://", "https://", "mailto:")
+
+
+def sanitize_pdf(data: bytes) -> bytes:
+    """Remove active content from an uploaded PDF: scripts, attachments, automatic actions
+    and links that start programs or open other files. Visible content stays as it is.
+    """
+    with open_pdf_locked(data) as doc:
+        doc.scrub(
+            attached_files=True,
+            embedded_files=True,
+            javascript=True,
+            clean_pages=False,
+            hidden_text=False,
+            metadata=False,
+            redactions=False,
+            remove_links=False,
+            reset_fields=False,
+            reset_responses=False,
+            thumbnails=False,
+            xml_metadata=False,
+        )
+        catalog = doc.pdf_catalog()
+        for key in ("OpenAction", "AA"):
+            if doc.xref_get_key(catalog, key)[0] != "null":
+                doc.xref_set_key(catalog, key, "null")
+        for page in doc:
+            if doc.xref_get_key(page.xref, "AA")[0] != "null":
+                doc.xref_set_key(page.xref, "AA", "null")
+            for link in page.get_links():
+                kind = link["kind"]
+                unsafe_uri = kind == pymupdf.LINK_URI and not link.get("uri", "").lower().startswith(
+                    _SAFE_LINK_PREFIXES
+                )
+                if unsafe_uri or kind in (pymupdf.LINK_LAUNCH, pymupdf.LINK_GOTOR):
+                    page.delete_link(link)
+            for annot in list(page.annots()):
+                if doc.xref_get_key(annot.xref, "AA")[0] != "null":
+                    doc.xref_set_key(annot.xref, "AA", "null")
+        for xref in range(1, doc.xref_length()):
+            # Form fields and annotations may carry their own actions.
+            if doc.xref_get_key(xref, "A/S")[1] in ("/JavaScript", "/Launch", "/SubmitForm",
+                                                    "/ImportData", "/GoToR", "/GoToE"):
+                doc.xref_set_key(xref, "A", "null")
+        return doc.tobytes(garbage=3, deflate=True)
+
+
 def pdf_page_count(data: bytes) -> int:
     with open_pdf_locked(data) as doc:
         return doc.page_count

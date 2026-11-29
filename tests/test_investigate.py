@@ -185,9 +185,9 @@ def leaked(client, db, admin, make_user):
     make_user("sizdiran@example.com", full_name="Çağrı Şahin", student_no="111")
     make_user("masum@example.com", full_name="Masum Kişi", student_no="222")
     login(client, admin.email)
-    token = csrf_token(client, "/admin/documents")
+    token = csrf_token(client, "/upload")
     client.post(
-        "/admin/documents",
+        "/upload",
         data={"title": "Gizli Ders", "course": "MAT101", "csrf_token": token},
         files={"file": ("a.pdf", master_pdf())},
     )

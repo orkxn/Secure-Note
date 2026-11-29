@@ -1,28 +1,49 @@
 {% extends "base.html" %}
+{% block title %}Notlar · {{ app_name }}{% endblock %}
 {% block content %}
-  <h1>Ders Notları</h1>
-  <p class="notice">İndirdiğiniz her dosya size özel işaretlenir ve indirmeniz kayıt altına alınır.
-    Dosyaları paylaşmayın.</p>
-  <form method="get" action="/" class="inline-form">
-    <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Başlık, ders veya açıklama" aria-label="Doküman ara">
+  <div class="page-head">
+    <div>
+      <h1>Ders Notları</h1>
+      <p>İndirdiğiniz her dosya size özel işaretlenir ve indirmeniz kayıt altına alınır.</p>
+    </div>
+    <a class="button" href="/upload">+ Not yükle</a>
+  </div>
+  <form method="get" action="/" class="search" role="search">
+    <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Başlık, ders veya açıklama ara" aria-label="Not ara">
     <button type="submit">Ara</button>
-    {% if q %}<a href="/">Aramayı temizle</a>{% endif %}
+    {% if q %}<a href="/" class="button secondary">Temizle</a>{% endif %}
   </form>
   {% for course, documents in courses.items() %}
-    <h2>{{ course }}</h2>
-    <ul class="doc-list">
-      {% for d in documents %}
-        <li>
-          <div>
-            <strong>{{ d.title }}</strong>
-            <div class="muted">{{ d.page_count }} sayfa · {{ d.created_at | localtime }}</div>
-            {% if d.description %}<div>{{ d.description }}</div>{% endif %}
+    <h2 class="course-title">{{ course }} <span class="count">{{ documents | length }}</span></h2>
+    <ul class="note-grid">
+      {% for document in documents %}
+        <li class="note-card">
+          <div class="note-top">
+            {% include "_note_type.html" %}
+            <span class="hint">{{ document.page_count }} sayfa</span>
           </div>
-          <a class="button" href="/documents/{{ d.id }}/download">PDF indir</a>
+          <h3>{{ document.title }}</h3>
+          {% if document.description %}<p>{{ document.description }}</p>{% endif %}
+          <div class="meta"><span>{{ document.created_at | localtime }}</span></div>
+          {% if document.show_uploader and document.uploader %}
+            <div class="uploader">
+              <span class="avatar" aria-hidden="true">{{ document.uploader.full_name | initials }}</span>
+              <span>{{ document.uploader.full_name }}</span>
+            </div>
+          {% endif %}
+          <a class="button" href="/documents/{{ document.id }}/download">PDF indir</a>
         </li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="muted">{% if q %}Aramanızla eşleşen doküman yok.{% else %}Henüz doküman yüklenmedi.{% endif %}</p>
+    <div class="empty">
+      {% if q %}
+        <p>Aramanızla eşleşen not yok.</p>
+        <a class="button secondary" href="/">Tüm notları göster</a>
+      {% else %}
+        <p>Henüz not yüklenmedi. İlk notu siz paylaşın.</p>
+        <a class="button" href="/upload">Not yükle</a>
+      {% endif %}
+    </div>
   {% endfor %}
 {% endblock %}

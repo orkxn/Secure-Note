@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.headers import apply_security_headers
 from app.limits import BodySizeLimitMiddleware
 from app.retention import purge_periodically
-from app.routers import account, admin, auth, documents
+from app.routers import account, admin, auth, documents, uploads
 from app.security import CSRF_SEED_COOKIE, LoginRequired, csrf_protect, set_cookie
 from app.templating import BASE_DIR, templates
 
@@ -105,6 +105,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 app.include_router(auth.router)
 app.include_router(documents.router)
+app.include_router(uploads.router)
 app.include_router(account.router)
 app.include_router(admin.router)
 

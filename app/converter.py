@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 from app.config import get_settings
 
@@ -22,8 +23,72 @@ _ZIP_MEMBERS = {".docx": "word/document.xml", ".pptx": "ppt/presentation.xml"}
 _OLE_STREAMS = {".doc": "WordDocument", ".ppt": "PowerPoint Document"}
 
 
+# Office Open XML is a ZIP file: bound what unpacking it can cost.
+_MAX_UNPACKED_BYTES = 500 * 1024 * 1024
+_MAX_ZIP_ENTRIES = 5000
+_MAX_RELS_BYTES = 2 * 1024 * 1024
+
+# Settings for every conversion profile: never run macros and never fetch content that a
+# document links to (files on this server or addresses on the network).
+_PROFILE_SETTINGS = (
+    ("/org.openoffice.Office.Common/Security/Scripting", "DisableMacrosExecution", "true"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "MacroSecurityLevel", "3"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "BlockUntrustedRefererLinks", "true"),
+    ("/org.openoffice.Office.Writer/Content/Update", "Link", "0"),
+    ("/org.openoffice.Office.Calc/Content/Update", "Link", "1"),
+)
+
+
 class ConversionError(Exception):
-    """The message is shown to the admin, so it must not contain internal details."""
+    """The message is shown to the uploader, so it must not contain internal details."""
+
+
+def check_no_external_content(data: bytes) -> None:
+    """Refuse .docx/.pptx files that load anything from outside the file (hyperlinks are fine)."""
+    refused = ConversionError(
+        "Dosya, dışarıdan içerik yükleyen bağlantılar içeriyor (bağlı resim, şablon veya nesne). "
+        "Bağlantıları kaldırın ya da dosyayı PDF olarak yükleyin."
+    )
+    broken = ConversionError("Dosya yapısı okunamadı veya aşırı büyük.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            entries = archive.infolist()
+            if len(entries) > _MAX_ZIP_ENTRIES:
+                raise broken
+            if sum(e.file_size for e in entries) > _MAX_UNPACKED_BYTES:
+                raise broken
+            for entry in entries:
+                if not entry.filename.lower().endswith(".rels"):
+                    continue
+                if entry.file_size > _MAX_RELS_BYTES:
+                    raise broken
+                xml = archive.read(entry)
+                # A DTD is never needed here and could hide content from this check.
+                if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
+                    raise broken
+                for node in ElementTree.fromstring(xml):
+                    external = node.get("TargetMode", "").lower() == "external"
+                    if external and not node.get("Type", "").endswith("/hyperlink"):
+                        raise refused
+    except (zipfile.BadZipFile, ElementTree.ParseError, ValueError, NotImplementedError,
+            RuntimeError) as exc:
+        raise broken from exc
+
+
+def _write_profile(profile: Path) -> None:
+    items = "".join(
+        f'<item oor:path="{path}"><prop oor:name="{name}" oor:op="fuse">'
+        f"<value>{value}</value></prop></item>"
+        for path, name, value in _PROFILE_SETTINGS
+    )
+    user = profile / "user"
+    user.mkdir(parents=True)
+    (user / "registrymodifications.xcu").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
+        f"{items}</oor:items>",
+        encoding="utf-8",
+    )
 
 
 def checked_extension(filename: str, data: bytes) -> str:
@@ -95,6 +160,7 @@ def convert_to_pdf(data: bytes, extension: str) -> bytes:
         source = work / f"input{extension}"  # never the user's file name
         source.write_bytes(data)
         out_dir = work / "out"
+        _write_profile(work / "profile")
         command = [
             soffice,
             # A private profile per conversion, so parallel runs do not lock each other out.

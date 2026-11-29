@@ -31,8 +31,8 @@ Gerçekçi hedef: **caydırmak ve iz sürebilmek.** Sızmayı teknik olarak %100
 
 ## 4. Roller
 
-- **Admin:** Doküman yükler/siler, kullanıcı kayıtlarını onaylar/engeller, indirme loglarını görür, sızıntı soruşturması yapar.
-- **Kullanıcı (öğrenci):** Giriş yapar, doküman listesini görür, doküman indirir. Kendi bilgilerini ve parolasını değiştirebilir.
+- **Admin:** Doküman yükler/pasife alır, kullanıcı kayıtlarını onaylar/engeller, indirme loglarını görür, sızıntı soruşturması yapar.
+- **Kullanıcı (öğrenci):** Giriş yapar, doküman listesini görür, doküman indirir ve yükler (bkz. Kullanıcı yüklemeleri). Yüklediği notların durumunu görür, kaldıramaz. Kendi bilgilerini ve parolasını değiştirebilir.
 
 ## 5. Veri modeli
 
@@ -46,7 +46,7 @@ User
 Document
   id, title, description, course (ders adı/kodu),
   original_filename, original_path, master_pdf_path,
-  page_count, sha256, uploaded_by (User.id), created_at, is_active
+  page_count, sha256, uploaded_by (User.id), created_at, is_active, show_uploader
 
 Download
   id, code (unique, indeksli), user_id, document_id,
@@ -88,14 +88,23 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - `GET /`: Doküman listesi (derse göre gruplu, arama)
 - `GET /documents/{id}/download`: Kod üret → Download kaydı oluştur → filigranla → `Content-Disposition: attachment` ile stream et
 - `GET/POST /account`: Profil ve parola değiştirme
+- `GET/POST /upload`: Not yükle (admin de bunu kullanır). Not hemen yayınlanır.
+- `GET /my-notes`: Kendi yüklediği notlar ve yayın durumları
 
 **Admin**
 - `GET /admin/users`: Kullanıcı listesi, onayla/engelle
-- `GET/POST /admin/documents`: Yükle, listele, pasife al
+- `GET /admin/documents`: Listele, pasife al / yayına al (yükleyen her zaman görünür)
 - `GET /admin/downloads`: İndirme logları (kullanıcıya/dokümana göre filtre)
 - `GET/POST /admin/investigate`: Sızıntı soruşturması:
   - (a) Kodu elle gir → kim, ne zaman, hangi dosya
   - (b) Sızan PDF'i yükle → metadata ve tüm sayfa metninden `DL-XXXXX-XXXXX` desenini düzenli ifadeyle ara → bulunan kod(lar)ı eşleştir ve sonucu göster. Kod bulunamazsa görünür filigrandaki adı aramak için çıkarılan metnin ilgili kısmını da göster.
+
+### Kullanıcı yüklemeleri
+
+- Onay beklemeden yayınlanır; admin sonradan pasife alabilir.
+- Yükleyenin adı diğer kullanıcılara yalnızca yükleyen seçerse gösterilir (varsayılan: gizli).
+- Öğrenciler yalnızca `.pdf .docx .pptx` yükleyebilir; 24 saatte en fazla 10 not; aynı dosya ikinci kez yüklenemez.
+- Dışarıdan içerik yükleyen Word/PowerPoint dosyaları reddedilir; PDF'lerdeki betik, ek dosya ve otomatik eylemler temizlenir; indirme kodu içeren (daha önce indirilmiş) dosyalar kabul edilmez.
 
 ## 10. Güvenlik gereksinimleri
 

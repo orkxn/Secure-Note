@@ -30,7 +30,7 @@
           <td><span class="badge {{ u.status }}">{{ status_labels[u.status] }}</span></td>
           <td>{{ u.created_at | localtime }}</td>
           <td>{{ u.last_login_at | localtime }}</td>
-          <td class="actions">
+          <td><div class="actions">
             {% if u.status != "active" %}
               <form method="post" action="/admin/users/{{ u.id }}/approve">
                 {% include "_csrf.html" %}
@@ -43,7 +43,7 @@
                 <button type="submit" class="danger">Engelle</button>
               </form>
             {% endif %}
-          </td>
+          </div></td>
         </tr>
         {% endfor %}
       </tbody>

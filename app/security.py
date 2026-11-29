@@ -351,6 +351,10 @@ register_ip_limiter = RateLimiter(limit=30, window_seconds=60 * 60)
 password_check_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 
 
+# Upload attempts of one student (each may start a document conversion).
+upload_limiter = RateLimiter(limit=20, window_seconds=60 * 60)
+
+
 def client_ip(request: Request) -> str:
     """The visitor's IP, used for rate limits and download records."""
     header = get_settings().client_ip_header

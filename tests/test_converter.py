@@ -173,6 +173,53 @@ def test_legacy_formats(target, tmp_path):
         assert "Eski biçim" in doc[0].get_text()
 
 
+def docx_linking_image(target: str) -> bytes:
+    """A document whose picture is not inside the file but linked from `target`."""
+    body = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        f'xmlns:r="{_REL}" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body><w:p><w:r>'
+        '<w:t>Linked</w:t></w:r><w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="1905000"/>'
+        '<wp:docPr id="1" name="p"/><a:graphic><a:graphicData '
+        'uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr>'
+        '<pic:cNvPr id="1" name="p"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>'
+        '<a:blip r:link="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'
+        '<a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="1905000"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData>'
+        "</a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>"
+    )
+    rels = _relationships(("image", target)).replace('Id="rId1"', 'Id="rId1" TargetMode="External"')
+    return _package(
+        {
+            "_rels/.rels": _relationships(("officeDocument", "word/document.xml")),
+            "word/document.xml": body,
+            "word/_rels/document.xml.rels": rels,
+        },
+        {"word/document.xml": "wordprocessingml.document.main"},
+    )
+
+
+def image_colors(pdf: bytes) -> set:
+    """Pure red pixels exist only if the linked (red) picture was loaded."""
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        pixels = doc[0].get_pixmap(dpi=40)
+        return {
+            pixels.pixel(x, y) for x in range(pixels.width) for y in range(pixels.height)
+        }
+
+
+@needs_libreoffice
+def test_linked_local_file_is_not_pulled_into_the_pdf(tmp_path):
+    secret = tmp_path / "secret.png"
+    red = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
+    red.set_rect(red.irect, (255, 0, 0))
+    red.save(secret)
+    result = convert_to_pdf(docx_linking_image(secret.as_uri()), ".docx")
+    assert (255, 0, 0) not in image_colors(result)
+
+
 def test_missing_libreoffice_gives_clear_error(monkeypatch):
     import app.converter as converter
 

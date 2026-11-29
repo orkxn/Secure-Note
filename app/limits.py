@@ -10,7 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import get_settings
 
 MAX_FORM_BYTES = 64 * 1024
-UPLOAD_PATHS = {"/admin/documents", "/admin/investigate"}
+UPLOAD_PATHS = {"/upload", "/admin/investigate"}
 _UPLOAD_OVERHEAD = 256 * 1024  # multipart framing and the other form fields
 
 

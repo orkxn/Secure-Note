@@ -6,7 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db
 from app.downloads import DOWNLOAD_LIMIT_PER_HOUR, DownloadLimitExceeded, record_download
@@ -28,7 +28,9 @@ def _fold(text: str) -> str:
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, q: str = "", db: Session = Depends(get_db)):
     q = q.strip()[:100]
-    documents = db.scalars(select(Document).where(Document.is_active)).all()
+    documents = db.scalars(
+        select(Document).where(Document.is_active).options(joinedload(Document.uploader))
+    ).all()
     if q:
         needle = _fold(q)
         documents = [

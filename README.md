@@ -23,6 +23,7 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
 
 - **Registration with admin approval.** Students register, an administrator approves or blocks them.
   Blocking also ends all open sessions.
+- **Note sharing.** Approved students upload notes too (PDF, DOCX, PPTX; 10 per day). Notes are published at once, administrators can deactivate them, and the uploader decides whether their name is shown.
 - **Document management.** Upload PDF, Word (`.docx`, `.doc`) and PowerPoint (`.pptx`, `.ppt`) files.
   Office files are converted once to a master PDF with LibreOffice. Documents are deactivated, never
   deleted, because download records refer to them.
@@ -87,7 +88,8 @@ startup.
 
 1. Students register at `/register` (status: waiting for approval).
 2. An administrator approves or blocks them at `/admin/users`.
-3. An administrator uploads documents at `/admin/documents` and can deactivate them.
+3. Students and administrators upload notes at `/upload`; students follow their own at `/my-notes`.
+   Administrators deactivate notes at `/admin/documents`.
 4. Students search on the home page and download personalised PDFs (30 per user per hour).
 5. Administrators review `/admin/downloads` and `/admin/investigate`.
 6. Everyone can change their e-mail and password at `/account`.
@@ -250,6 +252,10 @@ The visible name and number on the file remain readable.
   user in 15 minutes on the account page.
 - Uploaded files are stored outside the web root under random names and served only through an
   authorised endpoint. Uploads are checked by extension and by content.
+- Uploads by students: `.pdf`, `.docx`, `.pptx` only, 10 notes per day, 20 attempts per hour, no duplicate
+  files, no previously downloaded copies. Office files that load external content are refused, LibreOffice
+  runs with macros and linked content disabled, and scripts, attachments and automatic actions are removed
+  from PDFs.
 - Request bodies are size-limited (64 KB for forms, `MAX_UPLOAD_MB` for uploads).
 - Response headers ([app/headers.py](app/headers.py)): a strict `Content-Security-Policy` (`default-src 'none'`),
   `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
@@ -261,6 +267,8 @@ The visible name and number on the file remain readable.
 
 - Screenshots, photographs and printouts keep only the visible watermark.
 - Someone familiar with PDF tools may try to remove the marks.
+- Student uploads are not reviewed before publication; administrators must watch for inappropriate or
+  copyrighted material. Document conversion runs in the same container as the application.
 - There is no password reset by e-mail.
 - E-mail addresses are not verified; administrators must check who they approve.
 - Very old browsers send neither `Sec-Fetch-Site` nor `Referer`, so cross-site download links cannot be
@@ -357,6 +365,7 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
 
 - **Kayıt ve yönetici onayı.** Öğrenciler kayıt olur, yönetici onaylar veya engeller. Engelleme açık
   oturumları da kapatır.
+- **Not paylaşımı.** Onaylı öğrenciler de not yükler (PDF, DOCX, PPTX; günde 10). Not hemen yayınlanır, yönetici pasife alabilir, adının görünüp görünmeyeceğine yükleyen karar verir.
 - **Doküman yönetimi.** PDF, Word (`.docx`, `.doc`) ve PowerPoint (`.pptx`, `.ppt`) yüklenebilir. Ofis
   dosyaları yükleme sırasında LibreOffice ile bir kez PDF'e çevrilir. Dokümanlar silinmez, pasife alınır;
   çünkü indirme kayıtları onlara bağlıdır.
@@ -421,7 +430,8 @@ otomatik uygulanır.
 
 1. Öğrenciler `/register` sayfasından kayıt olur (durum: onay bekliyor).
 2. Yönetici `/admin/users` sayfasından onaylar veya engeller.
-3. Yönetici `/admin/documents` sayfasından doküman yükler, pasife alabilir.
+3. Öğrenciler ve yönetici `/upload` sayfasından not yükler; öğrenci kendi notlarını `/my-notes`
+   sayfasında izler. Yönetici `/admin/documents` sayfasından notları pasife alır.
 4. Öğrenciler ana sayfada arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30).
 5. Yönetici `/admin/downloads` ve `/admin/investigate` sayfalarını kullanır.
 6. Herkes `/account` sayfasından e-postasını ve parolasını değiştirebilir.
@@ -582,6 +592,10 @@ görünür ad ve numara ise okunmaya devam eder.
   başına 15 dakikada 5 deneme.
 - Yüklenen dosyalar web kökünün dışında, rastgele adlarla saklanır ve yalnızca yetkili bir adresten sunulur.
   Yüklemeler uzantı ve içerik olarak denetlenir.
+- Öğrenci yüklemeleri: yalnızca `.pdf`, `.docx`, `.pptx`, günde 10 not, saatte 20 deneme; aynı dosya ve
+  daha önce indirilmiş kopyalar kabul edilmez. Dışarıdan içerik yükleyen ofis dosyaları reddedilir,
+  LibreOffice makrolar ve bağlantılı içerik kapalı çalışır, PDF'lerden betik, ek dosya ve otomatik eylemler
+  temizlenir.
 - İstek boyutu sınırlıdır (formlar için 64 KB, yüklemeler için `MAX_UPLOAD_MB`).
 - Yanıt başlıkları ([app/headers.py](app/headers.py)): sıkı `Content-Security-Policy` (`default-src 'none'`),
   `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
@@ -593,6 +607,8 @@ görünür ad ve numara ise okunmaya devam eder.
 
 - Ekran görüntüsü, fotoğraf ve çıktılarda yalnızca görünür filigran kalır.
 - PDF araçlarını bilen biri izleri temizlemeye çalışabilir.
+- Öğrenci yüklemeleri yayından önce incelenmez; uygunsuz veya telifli içeriği yönetici takip etmelidir.
+  Dosya dönüştürme uygulamayla aynı konteynerde çalışır.
 - E-posta ile parola sıfırlama yoktur.
 - E-posta adresleri doğrulanmaz; onay verirken kişiyi siz kontrol edin.
 - Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderir; bu durumda başka siteden gelen indirme

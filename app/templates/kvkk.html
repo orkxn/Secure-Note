@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}KVKK Aydınlatma Metni · {{ app_name }}{% endblock %}
 {% block content %}
+  <article class="prose">
   <h1>KVKK Aydınlatma Metni</h1>
   <p>6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında, veri sorumlusu sıfatıyla
      <strong>{{ controller }}</strong> tarafından hazırlanmıştır.</p>
@@ -18,9 +19,16 @@
   <h2>İşlenen veriler</h2>
   <ul>
     <li>Kimlik ve iletişim: ad soyad, e-posta, öğrenci numarası</li>
+    <li>Paylaştığınız içerik: yüklediğiniz notlar ve bunlara ait bilgiler</li>
     <li>İşlem güvenliği: parolanın geri döndürülemez özeti (parolanız düz metin saklanmaz),
         giriş zamanı, oturum bilgisi, indirme kayıtları</li>
   </ul>
+
+  <h2>Yüklediğiniz notlar</h2>
+  <p>Not yüklerseniz dosya, başlık, açıklama, yükleme tarihi ve yükleyen hesap kaydedilir. Yönetici
+     yükleyeni her zaman görür. Adınız soyadınız diğer kullanıcılara yalnızca siz yüklerken bunu
+     seçerseniz gösterilir. Yüklediğiniz not, yayından kaldırılsa bile sistemde saklanmaya devam
+     edebilir.</p>
 
   <h2>Çerezler</h2>
   <p>Yalnızca oturumun açık kalması ve formların güvenliği için zorunlu çerezler kullanılır.</p>
@@ -48,4 +56,5 @@
   <p>KVKK madde 11 uyarınca verilerinizin işlenip işlenmediğini öğrenme, bilgi isteme,
      düzeltilmesini veya silinmesini isteme ve işlemeye itiraz etme haklarına sahipsiniz.
      Başvurularınız için: <strong>{{ contact }}</strong></p>
+  </article>
 {% endblock %}

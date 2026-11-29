@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Notlarım · {{ app_name }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Notlarım</h1>
+      <p>Yüklediğiniz notlar ve yayın durumları. Bir notun kaldırılmasını isterseniz yöneticiye başvurun.</p>
+    </div>
+    <a class="button" href="/upload">+ Not yükle</a>
+  </div>
+  {% if saved %}<p class="success" role="status">Notunuz yayında.</p>{% endif %}
+  {% if documents %}
+    <ul class="note-grid">
+      {% for document in documents %}
+        <li class="note-card">
+          <div class="note-top">
+            {% include "_note_type.html" %}
+            <span class="badge {{ 'active' if document.is_active else 'blocked' }}">{{ "Yayında" if document.is_active else "Yayından kaldırıldı" }}</span>
+          </div>
+          <h3>{{ document.title }}</h3>
+          {% if document.description %}<p>{{ document.description }}</p>{% endif %}
+          <div class="meta">
+            <span>{{ document.course }}</span>
+            <span>{{ document.page_count }} sayfa</span>
+            <span>{{ document.created_at | localtime }}</span>
+          </div>
+          <span class="hint">Adınız {{ "görünüyor" if document.show_uploader else "gizli" }}.</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="empty">
+      <p>Henüz not yüklemediniz.</p>
+      <a class="button" href="/upload">İlk notunuzu yükleyin</a>
+    </div>
+  {% endif %}
+{% endblock %}

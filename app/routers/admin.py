@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.downloads import DOWNLOAD_LIMIT_PER_HOUR, bulk_download_user_ids
 from app.investigate import analyze_pdf
-from app.library import UploadError, add_document, display_filename
+from app.library import display_filename
 from app.models import Document, Download, User, UserStatus
 from app.security import end_all_sessions, require_admin
 from app.templating import templates
@@ -76,66 +76,17 @@ def block_user(user_id: int, db: Session = Depends(get_db), admin: User = Depend
 # --- Documents ---------------------------------------------------------------
 
 
-def _documents_page(
-    request: Request, db: Session, status_code: int = 200, *, error: str = "", values=None
-):
+@router.get("/documents", response_class=HTMLResponse)
+def list_documents(request: Request, db: Session = Depends(get_db)):
     counts = dict(
         db.execute(select(Download.document_id, func.count()).group_by(Download.document_id)).all()
     )
-    documents = db.scalars(select(Document).order_by(Document.created_at.desc())).all()
+    documents = db.scalars(
+        select(Document).options(joinedload(Document.uploader)).order_by(Document.created_at.desc())
+    ).all()
     return templates.TemplateResponse(
-        request,
-        "admin/documents.html",
-        {"documents": documents, "counts": counts, "error": error, "values": values or {}},
-        status_code=status_code,
+        request, "admin/documents.html", {"documents": documents, "counts": counts}
     )
-
-
-@router.get("/documents", response_class=HTMLResponse)
-def list_documents(request: Request, db: Session = Depends(get_db)):
-    return _documents_page(request, db)
-
-
-@router.post("/documents", response_class=HTMLResponse)
-def upload_document(
-    request: Request,
-    title: str = Form(""),
-    course: str = Form(""),
-    description: str = Form(""),
-    file: UploadFile | None = File(None),
-    admin: User = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    title = " ".join(title.split())
-    course = " ".join(course.split())
-    description = description.strip()
-    values = {"title": title, "course": course, "description": description}
-
-    def fail(message: str):
-        return _documents_page(request, db, 400, error=message, values=values)
-
-    if not 1 <= len(title) <= 255:
-        return fail("Başlık gerekli (en fazla 255 karakter).")
-    if not 1 <= len(course) <= 100:
-        return fail("Ders adı veya kodu gerekli (en fazla 100 karakter).")
-    if len(description) > 2000:
-        return fail("Açıklama en fazla 2000 karakter olabilir.")
-    if file is None or not file.filename:
-        return fail("Bir dosya seçin.")
-    try:
-        add_document(
-            db,
-            # One byte more than allowed is enough to detect an oversized file.
-            data=file.file.read(get_settings().max_upload_bytes + 1),
-            filename=file.filename,
-            title=title,
-            course=course,
-            description=description or None,
-            uploader=admin,
-        )
-    except UploadError as exc:
-        return fail(str(exc))
-    return RedirectResponse("/admin/documents", status_code=303)
 
 
 def _set_document_active(db: Session, document_id: int, active: bool):

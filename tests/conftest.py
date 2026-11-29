@@ -24,6 +24,7 @@ from app.security import (  # noqa: E402
     login_limiter,
     password_check_limiter,
     register_ip_limiter,
+    upload_limiter,
 )
 
 PASSWORD = "uzun-bir-parola"
@@ -52,7 +53,10 @@ def client(db):
             yield session
 
     app.dependency_overrides[get_db] = _get_db
-    limiters = (login_limiter, login_ip_limiter, register_ip_limiter, password_check_limiter)
+    limiters = (
+        login_limiter, login_ip_limiter, register_ip_limiter, password_check_limiter,
+        upload_limiter,
+    )
     for limiter in limiters:
         limiter.clear()
     with TestClient(app, base_url="https://testserver", follow_redirects=False) as test_client:

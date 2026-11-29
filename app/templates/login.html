@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Giriş · {{ app_name }}{% endblock %}
 {% block content %}
-  <h1>Giriş</h1>
+  <div class="auth">
+  <h1>Tekrar hoş geldiniz</h1>
+  <p class="muted">Ders notlarına erişmek için giriş yapın.</p>
   {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/login" class="card">
     {% include "_csrf.html" %}
@@ -14,4 +16,5 @@
     <button type="submit">Giriş yap</button>
   </form>
   <p>Hesabınız yok mu? <a href="/register">Kayıt olun</a>.</p>
+  </div>
 {% endblock %}

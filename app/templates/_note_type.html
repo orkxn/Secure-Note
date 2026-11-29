@@ -1,0 +1,3 @@
+{% set kind = document.original_filename.rsplit(".", 1)[-1] | lower %}
+{% if kind not in ["pdf", "doc", "docx", "ppt", "pptx"] %}{% set kind = "pdf" %}{% endif %}
+<span class="filetype {{ kind }}">{{ kind | upper }}</span>
