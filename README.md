@@ -308,6 +308,12 @@ alembic revision --autogenerate -m "description"
 alembic upgrade head
 ```
 
+## Updating
+
+Step-by-step checklist and release notes: [docs/GUNCELLEME.md](docs/GUNCELLEME.md) (Turkish).
+On the server, one command: `./scripts/update.sh`. It backs up the data volume, pulls the code, rebuilds,
+and checks that the app responds. It never deletes data.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -646,6 +652,12 @@ Model değiştikten sonra:
 alembic revision --autogenerate -m "aciklama"
 alembic upgrade head
 ```
+
+## Güncelleme
+
+Adım adım liste ve sürüm notları: [docs/GUNCELLEME.md](docs/GUNCELLEME.md).
+Sunucuda tek komut: `./scripts/update.sh`. Veri volume'unun yedeğini alır, kodu çeker, yeniden derler
+ve uygulamanın yanıt verdiğini kontrol eder. Veriyi silmez.
 
 ## Sorun giderme
 
