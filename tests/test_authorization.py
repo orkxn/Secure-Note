@@ -9,11 +9,14 @@ def admin(make_user):
     return make_user("admin@example.com", role=UserRole.ADMIN)
 
 
-@pytest.mark.parametrize("path", ["/", "/admin/users"])
-def test_anonymous_is_redirected_to_login(client, path):
+@pytest.mark.parametrize(
+    ("path", "target"),
+    [("/", "/login"), ("/admin/users", "/login?next=%2Fadmin%2Fusers")],
+)
+def test_anonymous_is_redirected_to_login(client, path, target):
     response = client.get(path)
     assert response.status_code == 303
-    assert response.headers["location"] == "/login"
+    assert response.headers["location"] == target
 
 
 def test_anonymous_cannot_change_users(client, db, make_user):

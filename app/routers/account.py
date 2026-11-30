@@ -1,17 +1,25 @@
 """Own account: change e-mail and password. Name and student number are read-only,
 because they identify the downloader in the watermark."""
 
+import segno
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from markupsafe import Markup
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import audit, totp
+from app.accounts import close_account
+from app.config import get_settings
 from app.db import get_db
 from app.models import User
 from app.security import (
+    MFA_COOKIE,
     PasswordPolicyError,
+    delete_cookie,
     end_all_sessions,
+    end_session,
     hash_password,
     is_valid_email,
     normalize_email,
@@ -23,9 +31,14 @@ from app.security import (
 )
 from app.templating import templates
 
-router = APIRouter(prefix="/account", dependencies=[Depends(require_active_user)])
+router = APIRouter(prefix="/account")
 
-_MESSAGES = {"email": "E-posta adresiniz güncellendi.", "password": "Parolanız değiştirildi."}
+_MESSAGES = {
+    "email": "E-posta adresiniz güncellendi.",
+    "password": "Parolanız değiştirildi.",
+    "2fa_on": "İki adımlı doğrulama açıldı.",
+    "2fa_off": "İki adımlı doğrulama kapatıldı.",
+}
 
 
 def _page(request: Request, status_code: int = 200, *, error: str = "", saved: str = ""):
@@ -47,7 +60,12 @@ def _check_current_password(user: User, password: str) -> tuple[str, int] | None
     return None
 
 
-@router.get("", response_class=HTMLResponse)
+@router.get("/closed", response_class=HTMLResponse)
+def account_closed(request: Request):
+    return templates.TemplateResponse(request, "account_closed.html")
+
+
+@router.get("", response_class=HTMLResponse, dependencies=[Depends(require_active_user)])
 def account(request: Request, saved: str = ""):
     return _page(request, saved=saved)
 
@@ -97,9 +115,109 @@ def change_password(
         return _page(request, problem[1], error=problem[0])
 
     user.password_hash = hash_password(new_password)
+    audit.record(db, request, "account.password_changed", target_user=user)
     # Log out every device, then give this browser a fresh session.
     end_all_sessions(db, user.id)
     request.state.session = None
     response = RedirectResponse("/account?saved=password", status_code=303)
     start_session(db, response, request, user)
+    return response
+
+
+# --- Two-factor authentication ----------------------------------------------
+
+
+def _2fa_page(
+    request: Request, user: User, status_code: int = 200, *, error: str = "", required=False
+):
+    context = {"error": error, "required": required, "secret": "", "qr": ""}
+    if not user.has_2fa and user.totp_pending:
+        uri = totp.provisioning_uri(user.totp_pending, user.email, get_settings().app_name)
+        # Inline SVG: allowed by the Content-Security-Policy, unlike data: images.
+        svg = segno.make(uri, error="m").svg_inline(scale=4, border=2, light="#fff", dark="#000")
+        # segno builds the SVG from the URI's bits only; no user text is placed in it.
+        context |= {"secret": totp.grouped(user.totp_pending), "qr": Markup(svg)}  # noqa: S704
+    return templates.TemplateResponse(request, "account_2fa.html", context, status_code=status_code)
+
+
+@router.get("/2fa", response_class=HTMLResponse)
+def two_factor(
+    request: Request,
+    required: str = "",
+    user: User = Depends(require_active_user),
+    db: Session = Depends(get_db),
+):
+    if not user.has_2fa and not user.totp_pending:
+        user.totp_pending = totp.generate_secret()
+        db.commit()
+    return _2fa_page(request, user, required=bool(required))
+
+
+@router.post("/2fa/enable", response_class=HTMLResponse)
+def enable_two_factor(
+    request: Request,
+    code: str = Form(""),
+    user: User = Depends(require_active_user),
+    db: Session = Depends(get_db),
+):
+    if user.has_2fa or not user.totp_pending:
+        return RedirectResponse("/account/2fa", status_code=303)
+    if not password_check_limiter.hit(("2fa", user.id)):
+        return _2fa_page(
+            request, user, 429, error="Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin."
+        )
+    step = totp.verify(user.totp_pending, code[:20], None)
+    if step is None:
+        return _2fa_page(request, user, 400, error="Kod hatalı. Uygulamadaki güncel kodu girin.")
+    password_check_limiter.reset(("2fa", user.id))
+    user.totp_secret, user.totp_pending, user.totp_last_step = user.totp_pending, None, step
+    audit.record(db, request, "account.2fa_enabled", target_user=user)
+    db.commit()
+    return RedirectResponse("/account?saved=2fa_on", status_code=303)
+
+
+@router.post("/2fa/disable", response_class=HTMLResponse)
+def disable_two_factor(
+    request: Request,
+    current_password: str = Form(""),
+    user: User = Depends(require_active_user),
+    db: Session = Depends(get_db),
+):
+    if not user.has_2fa:
+        return RedirectResponse("/account/2fa", status_code=303)
+    if problem := _check_current_password(user, current_password):
+        return _page(request, problem[1], error=problem[0])
+    user.totp_secret = user.totp_pending = None
+    user.totp_last_step = None
+    audit.record(db, request, "account.2fa_disabled", target_user=user)
+    db.commit()
+    return RedirectResponse("/account?saved=2fa_off", status_code=303)
+
+
+# --- Closing the account ----------------------------------------------------
+
+
+@router.post("/close", response_class=HTMLResponse)
+def close_own_account(
+    request: Request,
+    current_password: str = Form(""),
+    confirm: str = Form(""),
+    user: User = Depends(require_active_user),
+    db: Session = Depends(get_db),
+):
+    if user.is_admin:
+        return _page(
+            request, 400, error="Yönetici hesapları başka bir yönetici tarafından kapatılır."
+        )
+    if confirm != "1":
+        return _page(request, 400, error="Hesabı kapatmak için onay kutusunu işaretleyin.")
+    if problem := _check_current_password(user, current_password):
+        return _page(request, problem[1], error=problem[0])
+    audit.record(db, request, "account.close", target_user=user)
+    close_account(db, user)
+    db.commit()
+    request.state.session = None  # already deleted with all sessions of the user
+    response = RedirectResponse("/account/closed", status_code=303)
+    end_session(db, response, request)
+    delete_cookie(response, MFA_COOKIE)
     return response

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Notu düzenle · {{ app_name }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Notu düzenle</h1>
+      <p>{{ document.original_filename }} · {{ document.page_count }} sayfa. Dosyanın kendisi değiştirilemez.</p>
+    </div>
+  </div>
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/documents/{{ document.id }}/edit" class="card wide">
+    {% include "_csrf.html" %}
+    <label>Başlık
+      <input name="title" value="{{ values.title }}" required maxlength="255">
+    </label>
+    <label>Ders adı / kodu
+      <input name="course" value="{{ values.course }}" required maxlength="100" list="course-list" autocomplete="off">
+    </label>
+    <datalist id="course-list">{% for c in courses %}<option value="{{ c }}">{% endfor %}</datalist>
+    <label><span>Açıklama <span class="hint">(isteğe bağlı)</span></span>
+      <textarea name="description" rows="3" maxlength="2000">{{ values.description }}</textarea>
+    </label>
+    {% if document.uploaded_by == current_user.id %}
+    <label class="check">
+      <input type="checkbox" name="show_name" value="1" {% if values.show_name %}checked{% endif %}>
+      <span>Adım soyadım not kartında diğer kullanıcılara görünsün.</span>
+    </label>
+    {% endif %}
+    <button type="submit">Kaydet</button>
+  </form>
+{% endblock %}

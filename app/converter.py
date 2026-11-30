@@ -1,11 +1,14 @@
 """Upload type checking and Word/PowerPoint to PDF conversion. See MIMARI.md section 8."""
 
+import contextlib
 import io
 import os
+import secrets
 import shutil
 import signal
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -118,8 +121,12 @@ def _content_matches(extension: str, data: bytes) -> bool:
     return data.startswith(_OLE_MAGIC) and _OLE_STREAMS[extension].encode("utf-16-le") in data
 
 
-def find_soffice() -> str | None:
-    configured = get_settings().soffice_path
+_FROM_SETTINGS = object()
+
+
+def find_soffice(configured=_FROM_SETTINGS) -> str | None:
+    if configured is _FROM_SETTINGS:
+        configured = get_settings().soffice_path
     if configured:
         return configured if Path(configured).is_file() else None
     found = shutil.which("soffice")
@@ -138,22 +145,39 @@ def _kill_tree(process: subprocess.Popen) -> None:
     # soffice starts child processes; killing only the parent would leave them running.
     if os.name == "nt":
         subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],  # noqa: S607 (Windows system tool)
+            capture_output=True,
+            check=False,
         )
     else:
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
     process.kill()
 
 
 def convert_to_pdf(data: bytes, extension: str) -> bytes:
-    """Convert an Office document to PDF with headless LibreOffice."""
-    soffice = find_soffice()
+    """Convert an Office document to PDF: in the separate converter container when
+    CONVERTER_SPOOL_DIR is set (docker-compose.yml), otherwise here."""
+    spool = get_settings().converter_spool_dir
+    if spool is not None:
+        return _convert_in_spool(Path(spool), data, extension)
+    return convert_locally(data, extension)
+
+
+def convert_locally(
+    data: bytes, extension: str, *, soffice=_FROM_SETTINGS, timeout: int | None = None
+) -> bytes:
+    """Convert an Office document to PDF with headless LibreOffice.
+
+    The converter container passes `soffice` and `timeout` itself: it has no settings
+    (and no SECRET_KEY) to read them from.
+    """
+    if soffice is _FROM_SETTINGS:
+        soffice = find_soffice()
     if soffice is None:
         raise ConversionError("Sunucuda LibreOffice bulunamadı; yalnızca PDF yüklenebilir.")
-    timeout = get_settings().conversion_timeout_seconds
+    if timeout is None:
+        timeout = get_settings().conversion_timeout_seconds
 
     with tempfile.TemporaryDirectory(prefix="convert-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -197,3 +221,57 @@ def convert_to_pdf(data: bytes, extension: str) -> bytes:
         if return_code != 0 or not result.is_file():
             raise ConversionError("Dosya PDF'e dönüştürülemedi. Bozuk veya parolalı olabilir.")
         return result.read_bytes()
+
+
+# --- Separate converter container ---------------------------------------------
+#
+# The web container and the converter (app/converter_worker.py) share only one folder:
+#   jobs/<id><ext>   written by the web app (atomically, via a .tmp name)
+#   work/<id><ext>   taken by the converter
+#   done/<id>.pdf    the result, or done/<id>.err with a message for the uploader
+#   heartbeat        touched by the converter every few seconds
+# The converter has no network and cannot see the database or the uploaded files.
+
+HEARTBEAT_MAX_AGE = 60
+_POLL_SECONDS = 0.2
+_SPOOL_MARGIN_SECONDS = 30  # queueing behind other conversions
+
+
+def spool_dirs(spool: Path) -> tuple[Path, Path, Path]:
+    dirs = (spool / "jobs", spool / "work", spool / "done")
+    for directory in dirs:
+        directory.mkdir(parents=True, exist_ok=True)
+    return dirs
+
+
+def _convert_in_spool(spool: Path, data: bytes, extension: str) -> bytes:
+    unavailable = ConversionError(
+        "Dönüştürme servisi şu anda çalışmıyor; yalnızca PDF yüklenebilir. Yöneticiye bildirin."
+    )
+    try:
+        age = time.time() - (spool / "heartbeat").stat().st_mtime
+    except OSError:
+        raise unavailable from None
+    if age > HEARTBEAT_MAX_AGE:
+        raise unavailable
+
+    jobs, _work, done = spool_dirs(spool)
+    job_id = secrets.token_hex(16)
+    pending = jobs / f"{job_id}{extension}.tmp"
+    pending.write_bytes(data)
+    job = pending.rename(jobs / f"{job_id}{extension}")
+    result, error = done / f"{job_id}.pdf", done / f"{job_id}.err"
+    deadline = time.monotonic() + get_settings().conversion_timeout_seconds + _SPOOL_MARGIN_SECONDS
+    try:
+        while time.monotonic() < deadline:
+            if result.exists():
+                return result.read_bytes()
+            if error.exists():
+                raise ConversionError(error.read_text(encoding="utf-8")[:500])
+            time.sleep(_POLL_SECONDS)
+        raise ConversionError(
+            "Dönüştürme zamanında tamamlanamadı. Dosya çok büyük veya bozuk olabilir."
+        )
+    finally:
+        for leftover in (job, result, error):
+            leftover.unlink(missing_ok=True)

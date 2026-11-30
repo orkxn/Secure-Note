@@ -1,0 +1,22 @@
+# Tool settings only; the application is not packaged.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "SIM", "ASYNC", "S"]
+ignore = [
+    "B008",  # FastAPI declares dependencies as default values: Depends(...), Form(...)
+    "S101",  # assert in tests
+    "S603",  # subprocess with a fixed argument list (LibreOffice)
+    "S314",  # ElementTree on .rels parts: DTDs are refused before parsing
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Long literal test data (XML, expected texts) is easier to read on one line.
+"tests/**" = ["S105", "S106", "S107", "S108", "S311", "E402", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]

@@ -114,7 +114,10 @@ button.danger:hover { background: var(--danger-soft); }
 button.link { background: none; border: none; padding: 0; color: var(--muted); font-weight: 500; }
 button.link:hover { background: none; color: var(--accent); }
 .actions { display: flex; gap: 0.5rem; }
-.actions button { padding: 0.35rem 0.75rem; font-size: 0.85rem; }
+.actions { flex-wrap: wrap; align-items: flex-start; }
+td .actions { flex-wrap: nowrap; }
+.actions button, .actions .button { padding: 0.35rem 0.75rem; font-size: 0.85rem; }
+.note-card .actions .button { margin-top: 0; }
 
 /* --- Forms and messages --------------------------------------------------- */
 
@@ -142,6 +145,8 @@ ul.alert { padding-left: 2rem; }
 .page-head p { margin: 0; color: var(--muted); }
 .search { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
 .search input { max-width: 28rem; flex: 1; min-width: 12rem; }
+.search select.course-filter { width: auto; max-width: 16rem; }
+.pager { margin-top: 1.5rem; justify-content: center; }
 .course-title { display: flex; align-items: center; gap: 0.6rem; }
 .count { background: var(--surface-2); color: var(--muted); border-radius: 999px; padding: 0.05rem 0.6rem; font-size: 0.78rem; font-weight: 600; }
 .note-grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
@@ -178,6 +183,14 @@ td.wrap { white-space: normal; min-width: 12rem; overflow-wrap: anywhere; }
 .badge.active { background: var(--success-soft); color: var(--success); }
 .badge.blocked { background: var(--danger-soft); color: var(--danger); }
 
+details.more summary { cursor: pointer; list-style: none; padding: 0.35rem 0.75rem; font-size: 0.85rem; font-weight: 600; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+details.more summary::-webkit-details-marker { display: none; }
+details.more .menu { margin-top: 0.4rem; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lift); }
+details.more .menu form { display: flex; flex-direction: column; gap: 0.35rem; }
+details.more .menu button { width: 100%; }
+details.more .menu label.check { display: flex; gap: 0.4rem; align-items: center; font-size: 0.85rem; }
+.badge.pending { vertical-align: 0.1em; }
+
 .inline-form { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem; }
 .inline-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; min-width: 12rem; }
 .columns { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); margin-bottom: 1rem; }
@@ -187,6 +200,9 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1.25rem;
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.85rem; font-size: 0.85rem; }
+
+.qr { align-self: flex-start; background: #fff; padding: 0.5rem; border-radius: var(--radius-sm); line-height: 0; }
+.qr svg { display: block; }
 
 /* --- Legal text ------------------------------------------------------------ */
 

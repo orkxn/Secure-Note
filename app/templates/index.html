@@ -1,5 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Notlar · {{ app_name }}{% endblock %}
+{% block title %}Notlar · {{ app_name }}  {% if page_count > 1 %}
+    <nav class="filters pager" aria-label="Sayfalar">
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Önceki</a>{% endif %}
+      <span>Sayfa {{ page }} / {{ page_count }} · {{ total }} not</span>
+      {% if page < page_count %}<a href="{{ page_url(page + 1) }}">Sonraki →</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}
 {% block content %}
   <div class="page-head">
     <div>
@@ -10,8 +17,16 @@
   </div>
   <form method="get" action="/" class="search" role="search">
     <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Başlık, ders veya açıklama ara" aria-label="Not ara">
+    {% if course_options %}
+      <select name="course" aria-label="Ders" class="course-filter">
+        <option value="">Tüm dersler</option>
+        {% for key, label in course_options.items() %}
+          <option value="{{ key }}" {% if key == course %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
     <button type="submit">Ara</button>
-    {% if q %}<a href="/" class="button secondary">Temizle</a>{% endif %}
+    {% if q or course %}<a href="/" class="button secondary">Temizle</a>{% endif %}
   </form>
   {% for course, documents in courses.items() %}
     <h2 class="course-title">{{ course }} <span class="count">{{ documents | length }}</span></h2>
@@ -37,7 +52,7 @@
     </ul>
   {% else %}
     <div class="empty">
-      {% if q %}
+      {% if q or course %}
         <p>Aramanızla eşleşen not yok.</p>
         <a class="button secondary" href="/">Tüm notları göster</a>
       {% else %}
@@ -46,4 +61,11 @@
       {% endif %}
     </div>
   {% endfor %}
+  {% if page_count > 1 %}
+    <nav class="filters pager" aria-label="Sayfalar">
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Önceki</a>{% endif %}
+      <span>Sayfa {{ page }} / {{ page_count }} · {{ total }} not</span>
+      {% if page < page_count %}<a href="{{ page_url(page + 1) }}">Sonraki →</a>{% endif %}
+    </nav>
+  {% endif %}
 {% endblock %}

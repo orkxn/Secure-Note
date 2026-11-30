@@ -2,12 +2,16 @@
 
 Usage:
     python -m app.cli create-admin --email admin@example.com --name "Ad Soyad"
+    python -m app.cli reset-password --email kisi@example.com
+    python -m app.cli disable-2fa --email kisi@example.com
+    python -m app.cli backup-db /path/to/copy.db
     python -m app.cli watermark-sample [--input ders.pdf] [--output sonuc.pdf]
     python -m app.cli purge
 """
 
 import argparse
 import getpass
+import sqlite3
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +19,7 @@ from pathlib import Path
 
 import pymupdf
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.codes import generate_code
@@ -22,7 +27,13 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import User, UserRole, UserStatus
 from app.retention import purge_expired
-from app.security import PasswordPolicyError, hash_password, normalize_email, validate_password
+from app.security import (
+    PasswordPolicyError,
+    end_all_sessions,
+    hash_password,
+    normalize_email,
+    validate_password,
+)
 from app.watermark import WatermarkError, watermark_pdf
 
 
@@ -97,7 +108,8 @@ def _sample_master_pdf() -> bytes:
 
 def _cmd_watermark_sample(args: argparse.Namespace) -> None:
     """Development helper: unlike real downloads, the result is saved to disk."""
-    output = Path(args.output) if args.output else get_settings().storage_dir / "sample" / "filigranli.pdf"
+    default = get_settings().storage_dir / "sample" / "filigranli.pdf"
+    output = Path(args.output) if args.output else default
     if args.input:
         source = Path(args.input)
         if not source.is_file():
@@ -123,7 +135,76 @@ def _cmd_watermark_sample(args: argparse.Namespace) -> None:
 def _cmd_purge(_args: argparse.Namespace) -> None:
     with SessionLocal() as db:
         result = purge_expired(db)
-    print(f"Silinen indirme kaydı: {result.downloads}, süresi dolmuş oturum: {result.sessions}")
+    print(
+        f"Silinen indirme kaydı: {result.downloads}, süresi dolmuş oturum: {result.sessions}, "
+        f"denetim kaydı: {result.audit_events}, kapatılmış hesap: {result.closed_accounts}"
+    )
+
+
+def _find_user(db: Session, email: str) -> User:
+    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+    if user is None or user.is_closed:
+        raise CLIError(f"Bu e-posta ile açık bir hesap yok: {email}")
+    return user
+
+
+def reset_password(db: Session, email: str, password: str) -> User:
+    """Set a new password and log the user out everywhere (e.g. the only admin forgot it)."""
+    user = _find_user(db, email)
+    try:
+        validate_password(password)
+    except PasswordPolicyError as exc:
+        raise CLIError(str(exc)) from exc
+    user.password_hash = hash_password(password)
+    end_all_sessions(db, user.id)
+    db.commit()
+    return user
+
+
+def disable_2fa(db: Session, email: str) -> User:
+    user = _find_user(db, email)
+    user.totp_secret = user.totp_pending = None
+    user.totp_last_step = None
+    end_all_sessions(db, user.id)
+    db.commit()
+    return user
+
+
+def _cmd_reset_password(args: argparse.Namespace) -> None:
+    email = args.email or input("E-posta: ")
+    password = _prompt_password()
+    with SessionLocal() as db:
+        user = reset_password(db, email, password)
+    print(f"Parola değiştirildi, tüm oturumlar kapatıldı: {user.email}")
+
+
+def _cmd_disable_2fa(args: argparse.Namespace) -> None:
+    with SessionLocal() as db:
+        user = disable_2fa(db, args.email or input("E-posta: "))
+    print(f"İki adımlı doğrulama kapatıldı: {user.email}")
+
+
+def backup_database(target: Path) -> None:
+    """Consistent copy of the SQLite database while the application keeps running."""
+    url = make_url(get_settings().database_url)
+    if url.get_backend_name() != "sqlite" or not url.database:
+        raise CLIError("backup-db yalnızca SQLite veritabanı için çalışır.")
+    if target.exists():
+        raise CLIError(f"Hedef dosya zaten var: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(url.database)
+    copy = sqlite3.connect(target)
+    try:
+        with copy:
+            source.backup(copy)
+    finally:
+        copy.close()
+        source.close()
+
+
+def _cmd_backup_db(args: argparse.Namespace) -> None:
+    backup_database(Path(args.target))
+    print(f"Veritabanı yedeği: {Path(args.target).resolve()}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -144,6 +225,18 @@ def main(argv: list[str] | None = None) -> int:
 
     p_purge = sub.add_parser("purge", help="Saklama süresi dolan kayıtları şimdi siler")
     p_purge.set_defaults(func=_cmd_purge)
+
+    p_reset = sub.add_parser("reset-password", help="Bir hesabın parolasını değiştirir")
+    p_reset.add_argument("--email")
+    p_reset.set_defaults(func=_cmd_reset_password)
+
+    p_2fa = sub.add_parser("disable-2fa", help="Bir hesabın iki adımlı doğrulamasını kapatır")
+    p_2fa.add_argument("--email")
+    p_2fa.set_defaults(func=_cmd_disable_2fa)
+
+    p_backup = sub.add_parser("backup-db", help="Çalışırken tutarlı veritabanı yedeği alır")
+    p_backup.add_argument("target", help="Yedek dosyası (yeni)")
+    p_backup.set_defaults(func=_cmd_backup_db)
 
     args = parser.parse_args(argv)
     try:

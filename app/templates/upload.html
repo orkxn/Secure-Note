@@ -14,8 +14,10 @@
       <input name="title" value="{{ values.title }}" required maxlength="255" placeholder="Örn. Türev uygulamaları">
     </label>
     <label>Ders adı / kodu
-      <input name="course" value="{{ values.course }}" required maxlength="100" placeholder="Örn. MAT101">
+      <input name="course" value="{{ values.course }}" required maxlength="100" placeholder="Örn. CENG 383" list="course-list" autocomplete="off">
+      <span class="hint">Listede varsa aynı dersi seçin. "CENG383" ile "CENG 383" aynı ders sayılır.</span>
     </label>
+    <datalist id="course-list">{% for c in courses %}<option value="{{ c }}">{% endfor %}</datalist>
     <label><span>Açıklama <span class="hint">(isteğe bağlı)</span></span>
       <textarea name="description" rows="3" maxlength="2000">{{ values.description }}</textarea>
     </label>

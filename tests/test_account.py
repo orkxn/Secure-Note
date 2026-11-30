@@ -20,7 +20,7 @@ def change_email(client, email, current=PASSWORD):
 
 
 def test_requires_login(client):
-    assert client.get("/account").headers["location"] == "/login"
+    assert client.get("/account").headers["location"] == "/login?next=%2Faccount"
     response = post(client, "/account/password", token_page="/login")
     assert response.headers["location"] == "/login"
 

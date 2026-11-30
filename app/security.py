@@ -15,12 +15,12 @@ from urllib.parse import urlsplit
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
-from app.models import User, UserSession, utcnow
+from app.models import User, UserSession, UserStatus, utcnow
 
 # --- Passwords ---------------------------------------------------------------
 
@@ -200,8 +200,15 @@ def load_session(request: Request, db: Session = Depends(get_db)) -> None:
     session = _find_session(db, token) if token else None
     request.state.session = session
     request.state.user = session.user if session else None
+    request.state.pending_users = 0
 
     if session is not None:
+        user = session.user
+        if user.is_admin and user.is_active:
+            # Shown next to "Kullanıcılar" in the admin menu.
+            request.state.pending_users = db.scalar(
+                select(func.count()).select_from(User).where(User.status == UserStatus.PENDING)
+            )
         request.state.csrf_token = _mac("csrf", token)
         return
 
@@ -236,13 +243,33 @@ async def csrf_protect(request: Request, _: None = Depends(load_session)) -> Non
 
 
 class LoginRequired(Exception):
-    """Handled in main.py by redirecting to the login page."""
+    """Handled in main.py by redirecting to the login page (and back afterwards)."""
+
+    def __init__(self, next_path: str | None = None) -> None:
+        super().__init__()
+        self.next_path = next_path
+
+
+class TwoFactorSetupRequired(Exception):
+    """Handled in main.py by redirecting to the 2FA setup page."""
+
+
+def safe_next(value: str | None) -> str | None:
+    """A local path to return to after login, or None. Refuses other sites ("//x", "/\\x")."""
+    if not value or len(value) > 500 or not value.startswith("/"):
+        return None
+    if value.startswith("//") or "\\" in value or not value.isprintable():
+        return None
+    return value
 
 
 def require_active_user(request: Request) -> User:
     user: User | None = getattr(request.state, "user", None)
     if user is None:
-        raise LoginRequired()
+        next_path = None
+        if request.method == "GET":
+            next_path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        raise LoginRequired(safe_next(next_path))
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Hesabınız aktif değil.")
     return user
@@ -251,6 +278,8 @@ def require_active_user(request: Request) -> User:
 def require_admin(user: User = Depends(require_active_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Bu sayfaya erişim yetkiniz yok.")
+    if get_settings().admin_2fa_required and not user.has_2fa:
+        raise TwoFactorSetupRequired()
     return user
 
 
@@ -353,6 +382,39 @@ password_check_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 
 # Upload attempts of one student (each may start a document conversion).
 upload_limiter = RateLimiter(limit=20, window_seconds=60 * 60)
+
+# Wrong two-factor codes, per user (the password was already right).
+totp_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
+
+
+# --- Second login step (2FA) --------------------------------------------------
+
+MFA_COOKIE = "mfa_pending"
+MFA_MAX_AGE = 5 * 60
+
+
+def _password_tag(user: User) -> str:
+    # Ties a pending login to the current password: changing it cancels the pending step.
+    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:16]
+
+
+def begin_second_step(response: Response, user: User, next_path: str | None) -> None:
+    value = f"{user.id}:{int(time.time())}:{_password_tag(user)}:{next_path or ''}"
+    set_cookie(response, MFA_COOKIE, sign("mfa", value), max_age=MFA_MAX_AGE)
+
+
+def pending_second_step(db: Session, request: Request) -> tuple[User, str | None] | None:
+    """The user whose password was accepted in the last few minutes, and where to go next."""
+    value = unsign("mfa", request.cookies.get(MFA_COOKIE))
+    if value is None:
+        return None
+    user_id, issued, tag, next_path = value.split(":", 3)
+    if not (user_id.isdigit() and issued.isdigit()) or time.time() - int(issued) > MFA_MAX_AGE:
+        return None
+    user = db.get(User, int(user_id))
+    if user is None or not user.is_active or not user.has_2fa or tag != _password_tag(user):
+        return None
+    return user, safe_next(next_path)
 
 
 def client_ip(request: Request) -> str:

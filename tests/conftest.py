@@ -9,11 +9,16 @@ os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-0123456789"
 os.environ["DEBUG"] = "false"
 os.environ["DATABASE_URL"] = f"sqlite:///{(_TMP / 'app.db').as_posix()}"
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
+# Tests run PDF work in-process and log admins in without a second factor; the tests for
+# worker processes and 2FA switch these on themselves.
+os.environ["PDF_WORKERS"] = "0"
+os.environ["PDF_HEAVY_WORKERS"] = "0"
+os.environ["ADMIN_2FA_REQUIRED"] = "false"
+os.environ.pop("CONVERTER_SPOOL_DIR", None)
 
 import pytest  # noqa: E402
-from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
-
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from app.db import Base, build_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402

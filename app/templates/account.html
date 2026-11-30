@@ -36,4 +36,42 @@
     </label>
     <button type="submit">Parolayı değiştir</button>
   </form>
+
+  <h2>İki adımlı doğrulama</h2>
+  {% if current_user.has_2fa %}
+    <form method="post" action="/account/2fa/disable" class="card">
+      {% include "_csrf.html" %}
+      <p class="success">Açık. Girişte parolanın yanında uygulamadaki kod da istenir.</p>
+      {% if current_user.is_admin %}<p class="hint">Yönetici hesaplarında zorunludur; kapatırsanız
+        yönetim sayfalarını açmadan önce yeniden kurmanız istenir.</p>{% endif %}
+      <label>Mevcut parola
+        <input type="password" name="current_password" required maxlength="128" autocomplete="current-password">
+      </label>
+      <button type="submit" class="danger">İki adımlı doğrulamayı kapat</button>
+    </form>
+  {% else %}
+    <div class="card">
+      <p>Kapalı. Açarsanız girişte telefonunuzdaki kimlik doğrulama uygulamasının ürettiği kod da istenir.</p>
+      <a class="button" href="/account/2fa">Kur</a>
+    </div>
+  {% endif %}
+
+  {% if not current_user.is_admin %}
+  <h2>Hesabı kapat</h2>
+  <form method="post" action="/account/close" class="card">
+    {% include "_csrf.html" %}
+    <p>Hesabınız hemen kapanır, oturumlarınız sonlanır; e-posta adresiniz ve parolanız silinir.
+      Adınız ve öğrenci numaranız yalnızca indirme kayıtlarınız durduğu sürece
+      (en fazla {{ retention_days }} gün) saklanır, sonra hesap tamamen silinir.
+      Paylaştığınız notlar sitede kalır, adınız gösterilmez. Bu işlem geri alınamaz.</p>
+    <label>Mevcut parola
+      <input type="password" name="current_password" required maxlength="128" autocomplete="current-password">
+    </label>
+    <label class="check">
+      <input type="checkbox" name="confirm" value="1" required>
+      <span>Hesabımın kapatılmasını istiyorum.</span>
+    </label>
+    <button type="submit" class="danger">Hesabımı kapat</button>
+  </form>
+  {% endif %}
 {% endblock %}

@@ -41,3 +41,10 @@ def normalize_code(value: str) -> str | None:
 def find_codes(text: str) -> list[str]:
     """All distinct codes in `text`, in order of first appearance."""
     return list(dict.fromkeys(CODE_PATTERN.findall(text)))
+
+
+def code_distance(a: str, b: str) -> int:
+    """Number of differing characters between two codes (OCR misreads one letter at a time)."""
+    if len(a) != len(b):
+        return max(len(a), len(b))
+    return sum(x != y for x, y in zip(a, b, strict=True))

@@ -23,20 +23,33 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
 
 - **Registration with admin approval.** Students register, an administrator approves or blocks them.
   Blocking also ends all open sessions.
-- **Note sharing.** Approved students upload notes too (PDF, DOCX, PPTX; 10 per day). Notes are published at once, administrators can deactivate them, and the uploader decides whether their name is shown.
+- **Note sharing.** Approved students upload notes too (PDF, DOCX, PPTX; 10 per day). Notes are published at once, administrators can deactivate them, and the uploader decides whether their name is shown. Uploaders edit the texts of their notes and take them down or republish them themselves.
+- **One course, one group.** Course codes are saved in one spelling ("ceng383", "CENG-383" → `CENG 383`) and grouped by code, so "CENG 383 Data Structures" and "CENG383" are the same course. The note list is searched and paged in the database and can be filtered by course.
 - **Document management.** Upload PDF, Word (`.docx`, `.doc`) and PowerPoint (`.pptx`, `.ppt`) files.
   Office files are converted once to a master PDF with LibreOffice. Documents are deactivated, never
   deleted, because download records refer to them.
 - **Personalised downloads.** Each download gets a new code (`DL-XXXXX-XXXXX`) and a PDF with a
-  visible diagonal mark, a footer, hidden copies of the code and document metadata. The personalised
-  file is built in memory and never stored.
+  visible diagonal mark (name, number, date, code), a footer, hidden copies of the code and document
+  metadata. Every page carries its own marks, and hidden copies are mixed into the page's own content,
+  so removing the watermark objects does not remove every trace. The personalised file is built in
+  memory and never stored. PDF work runs in worker processes, so a long investigation never makes
+  downloads wait.
 - **Download log and bulk-download warnings.** Administrators see who downloaded what, when, from
   which IP and browser. Users who reach the hourly limit in the last 7 days are flagged.
-- **Leak investigation.** Enter a code by hand or upload a leaked PDF. The code is found even if the
-  metadata was removed, the pages were split, or the edges were cropped.
-- **Automatic retention.** Download records and expired sessions are deleted after 60 days (configurable).
-- **Account self-service.** Users change their e-mail and password. Name and student number are read-only
-  because they appear in the watermark.
+- **Leak investigation.** Enter a code by hand or upload a leaked PDF, screenshot or photo. The code is
+  found even if the metadata was removed, the pages were split, or the edges were cropped. Images and
+  pages without text are read with OCR (Tesseract); a misread code is matched to the closest recorded
+  codes, and without any code, accounts whose name or number appear in the watermark are suggested.
+- **Audit log.** Admin actions, investigations and account security events (lockouts, password and 2FA
+  changes) are recorded with time and IP at `/admin/audit`.
+- **Automatic retention.** Download records and expired sessions are deleted after 60 days, audit entries
+  after 365 days, closed accounts once no download record refers to them (all configurable).
+- **Account self-service.** Users change their e-mail and password, set up two-factor authentication and
+  close their account. Name and student number are read-only because they appear in the watermark.
+- **Password reset without e-mail.** An administrator creates a one-time link (valid 24 hours) and hands it
+  to the user. `python -m app.cli reset-password` covers the last administrator.
+- **Two-factor authentication (TOTP).** Optional for students, required for administrators
+  (`ADMIN_2FA_REQUIRED`).
 - **Privacy notice (KVKK) and source link.** The notice states what is marked and logged. Every page links
   to the source code, as the AGPL requires.
 
@@ -51,7 +64,9 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
 | Migrations | Alembic 1.20 |
 | Configuration | pydantic-settings 2.16, `.env` file and environment variables |
 | Passwords | argon2-cffi 25.1 (Argon2id) |
-| PDF processing and watermarking | PyMuPDF 1.28 (AGPL-3.0) |
+| PDF processing and watermarking | PyMuPDF 1.28 (AGPL-3.0), in worker processes |
+| OCR (leak investigation) | Tesseract (Turkish + English), in the Docker image |
+| Two-factor authentication | TOTP (RFC 6238, built in), QR code with segno 1.6 |
 | Office conversion | LibreOffice (headless), in the Docker image |
 | Container | Docker, Docker Compose; Debian-based `python:3.12-slim` image |
 | Tests | pytest 9.2, FastAPI test client |
@@ -88,11 +103,13 @@ startup.
 
 1. Students register at `/register` (status: waiting for approval).
 2. An administrator approves or blocks them at `/admin/users`.
-3. Students and administrators upload notes at `/upload`; students follow their own at `/my-notes`.
-   Administrators deactivate notes at `/admin/documents`.
+3. Students and administrators upload notes at `/upload`; students follow, edit and take down their own
+   at `/my-notes`. Administrators edit and deactivate notes at `/admin/documents`.
 4. Students search on the home page and download personalised PDFs (30 per user per hour).
-5. Administrators review `/admin/downloads` and `/admin/investigate`.
-6. Everyone can change their e-mail and password at `/account`.
+5. Administrators review `/admin/downloads`, `/admin/investigate` and `/admin/audit`, and create password
+   reset links on `/admin/users`. Administrators set up two-factor authentication at their first visit.
+6. Everyone can change their e-mail and password, set up two-factor authentication and close their
+   account at `/account`.
 
 ## Configuration
 
@@ -114,7 +131,13 @@ Read from `.env` or environment variables. After a change, run `docker compose u
 | `CLIENT_IP_HEADER` | empty | Header that carries the visitor's IP, e.g. `CF-Connecting-IP` behind Cloudflare. |
 | `KVKK_CONTROLLER_NAME` | placeholder | Data controller named in the privacy notice. |
 | `KVKK_CONTACT_EMAIL` | placeholder | Contact address in the privacy notice. |
-| `RETENTION_DAYS` | `60` | Days before download records are deleted. |
+| `RETENTION_DAYS` | `60` | Days before download records (and backups made by `scripts/backup.sh`) are deleted. |
+| `AUDIT_RETENTION_DAYS` | `365` | Days before audit log entries are deleted. |
+| `ADMIN_2FA_REQUIRED` | `true` | Administrators must set up two-factor authentication. |
+| `PDF_WORKERS` / `PDF_HEAVY_WORKERS` | `2` / `1` | Worker processes for downloads / for uploads and investigations. `0` runs in the web process. |
+| `OCR_LANGUAGES` | `tur+eng` | Tesseract languages for the leak investigation. |
+| `CONVERTER_SPOOL_DIR` | empty | Shared folder of the converter container. Set by Compose; empty converts in the web process. |
+| `BACKUP_AGE_RECIPIENT` | empty | Public `age` key with which `scripts/backup.sh` encrypts backups. |
 | `SOURCE_CODE_URL` | this repository | Source code link in the footer (AGPL). |
 
 ## Deployment
@@ -187,25 +210,31 @@ CLIENT_IP_HEADER=CF-Connecting-IP
 
 ## Backup and restore
 
-A backup contains the database and the uploaded files. Take both together. Keep your `.env` separately.
+A backup contains the database and the uploaded files. Keep your `.env` separately.
 
 > Backups contain personal data (names, e-mail, student numbers, IP addresses, password hashes). Store
-> them encrypted, with restricted access, away from the server. Automatic deletion does not reach backups:
-> **delete backups older than 60 days yourself.** Restoring an old backup brings back expired records, which
-> are deleted again when the application starts.
+> them encrypted, with restricted access, away from the server.
 
 ### Create a backup
 
-The application is stopped briefly for a consistent copy. The target folder must be **new** (if it already
-exists, the files are copied into a subfolder).
+`scripts/backup.sh` backs up while the site keeps running: the database is copied with SQLite's backup
+API, then the uploaded files are added. With `BACKUP_AGE_RECIPIENT` set it encrypts the archive and the
+`.env` copy with [age](https://age-encryption.org); backups older than `RETENTION_DAYS` are deleted, as
+the privacy notice promises.
 
 ```bash
-docker compose stop web
-docker compose cp web:/app/storage ./backups/2026-01-31
-docker compose start web
+age-keygen -o backup-key.txt      # once, on your own computer; keep this file OFF the server
+# put the printed public key (age1...) into the server's .env as BACKUP_AGE_RECIPIENT=age1...
+./scripts/backup.sh
 ```
 
-Check that the backup contains `app.db`, `originals/` and `masters/`.
+Daily with cron (`crontab -e`):
+
+```
+30 3 * * * /srv/secure-note/scripts/backup.sh >> $HOME/backups/backup.log 2>&1
+```
+
+Copy backups away from the server too, and delete copies older than 60 days there yourself.
 
 ### Restore
 
@@ -213,10 +242,11 @@ Check that the backup contains `app.db`, `originals/` and `masters/`.
 the current state too if needed.
 
 ```bash
-docker compose stop web
+age -d -i backup-key.txt storage-2026-01-31-033000.tar.gz.age > restore.tar.gz   # if encrypted
+docker compose stop
 docker compose down -v
 docker compose create web
-docker compose cp ./backups/2026-01-31/. web:/app/storage
+gunzip -c restore.tar.gz | docker compose cp - web:/app/storage
 docker compose run --rm --no-deps --user root web chown -R appuser:appuser /app/storage
 docker compose up -d
 ```
@@ -245,6 +275,8 @@ The visible name and number on the file remain readable.
 - Passwords are hashed with Argon2id and must be 10 to 128 characters.
 - Server-side sessions. The cookie is signed, `HttpOnly`, `Secure` and `SameSite=Lax`. The database stores
   only a hash of the session token.
+- Two-factor authentication (TOTP, RFC 6238) for every account, required for administrators. Codes cannot
+  be reused; 5 wrong codes per 15 minutes per user.
 - Every POST request is protected by a CSRF token. Download links opened from other sites are refused
   (`Sec-Fetch-Site` and `Referer` checks).
 - Rate limits: 5 failed logins per IP and e-mail in 15 minutes; 50 failed logins per IP in 15 minutes;
@@ -256,7 +288,12 @@ The visible name and number on the file remain readable.
   files, no previously downloaded copies. Office files that load external content are refused, LibreOffice
   runs with macros and linked content disabled, and scripts, attachments and automatic actions are removed
   from PDFs.
-- Request bodies are size-limited (64 KB for forms, `MAX_UPLOAD_MB` for uploads).
+- Request bodies are size-limited (64 KB for forms, `MAX_UPLOAD_MB` for uploads, and uploads only with a
+  signed session cookie, so anonymous visitors cannot send large bodies).
+- LibreOffice runs in a separate container without network access, without the database, the uploaded
+  files or `SECRET_KEY`; it sees only a shared spool folder. Both containers run with a read-only root
+  file system, no Linux capabilities, `no-new-privileges` and memory limits.
+- SQLite runs in WAL mode with a busy timeout, so readers never wait for writers.
 - Response headers ([app/headers.py](app/headers.py)): a strict `Content-Security-Policy` (`default-src 'none'`),
   `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
   `Cross-Origin-Resource-Policy`, `Permissions-Policy`, `Strict-Transport-Security` over HTTPS, and
@@ -265,11 +302,12 @@ The visible name and number on the file remain readable.
 
 ## Limitations
 
-- Screenshots, photographs and printouts keep only the visible watermark.
-- Someone familiar with PDF tools may try to remove the marks.
+- Screenshots, photographs and printouts keep only the visible watermark. OCR reads it when it is sharp
+  enough; blurred or heavily cropped photos may not be readable.
+- Someone familiar with PDF tools can still remove the marks with enough effort.
 - Student uploads are not reviewed before publication; administrators must watch for inappropriate or
-  copyrighted material. Document conversion runs in the same container as the application.
-- There is no password reset by e-mail.
+  copyrighted material.
+- There is no password reset by e-mail: administrators hand out reset links.
 - E-mail addresses are not verified; administrators must check who they approve.
 - Very old browsers send neither `Sec-Fetch-Site` nor `Referer`, so cross-site download links cannot be
   distinguished from direct ones.
@@ -291,8 +329,9 @@ python -m app.cli create-admin --email admin@example.com --name "Full Name"
 uvicorn app.main:app --reload
 ```
 
-Run the tests with `pytest`. Without LibreOffice installed, the conversion tests are skipped and only PDF
-uploads work.
+Run the tests with `pytest` and the linter with `ruff check app tests migrations/env.py`. Without
+LibreOffice or Tesseract installed, their tests are skipped. CI (GitHub Actions) runs everything inside the
+Docker image, so nothing is skipped there; Dependabot proposes dependency updates weekly.
 
 Try the watermark without the web app (output: `storage/sample/watermarked.pdf`):
 
@@ -322,7 +361,9 @@ and checks that the app responds. It never deletes data.
 | Login succeeds but the login page returns | The site is reached over plain HTTP, so the `Secure` cookie is not sent. Use HTTPS. Set `COOKIE_SECURE=false` only for local development. |
 | "Form could not be verified" | The page was open for a long time. Reload it. |
 | Word/PowerPoint upload fails | The file is corrupt or password-protected, or conversion timed out. LibreOffice may be missing when running outside Docker. |
-| Administrator password lost | Create another administrator with `create-admin`, then block the old one. |
+| Administrator password lost | `docker compose exec web python -m app.cli reset-password --email admin@example.com` |
+| Administrator lost the 2FA phone | `docker compose exec web python -m app.cli disable-2fa --email admin@example.com` |
+| Word/PowerPoint upload says the conversion service is not running | `docker compose ps converter` and `docker compose logs converter`. |
 | `port is already allocated` | Another program or an old installation uses port 8000. |
 
 ---
@@ -334,7 +375,8 @@ and checks that the app responds. It never deletes data.
 - [ ] `.env`: a new strong `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
 - [ ] HTTPS reverse proxy is in place, `FORWARDED_ALLOW_IPS` is set and real IPs appear in the logs.
 - [ ] Test accounts and documents are removed (starting with a fresh volume is easiest).
-- [ ] Backups are scheduled and a restore has been tested at least once.
+- [ ] `BACKUP_AGE_RECIPIENT` is set, `scripts/backup.sh` runs daily from cron, and a restore has been tested at least once.
+- [ ] Every administrator has set up two-factor authentication.
 - [ ] Security updates for Docker and the Python dependencies are being tracked.
 
 ---
@@ -371,20 +413,32 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
 
 - **Kayıt ve yönetici onayı.** Öğrenciler kayıt olur, yönetici onaylar veya engeller. Engelleme açık
   oturumları da kapatır.
-- **Not paylaşımı.** Onaylı öğrenciler de not yükler (PDF, DOCX, PPTX; günde 10). Not hemen yayınlanır, yönetici pasife alabilir, adının görünüp görünmeyeceğine yükleyen karar verir.
+- **Not paylaşımı.** Onaylı öğrenciler de not yükler (PDF, DOCX, PPTX; günde 10). Not hemen yayınlanır, yönetici pasife alabilir, adının görünüp görünmeyeceğine yükleyen karar verir. Yükleyen, notunun bilgilerini düzenleyebilir, notu kendisi yayından kaldırıp yeniden yayınlayabilir.
+- **Bir ders, bir grup.** Ders kodları tek yazımla kaydedilir ("ceng383", "CENG-383" → `CENG 383`) ve koda göre gruplanır; "CENG 383 Veri Yapıları" ile "CENG383" aynı derstir. Not listesi veritabanında aranır, sayfalanır ve derse göre süzülebilir.
 - **Doküman yönetimi.** PDF, Word (`.docx`, `.doc`) ve PowerPoint (`.pptx`, `.ppt`) yüklenebilir. Ofis
   dosyaları yükleme sırasında LibreOffice ile bir kez PDF'e çevrilir. Dokümanlar silinmez, pasife alınır;
   çünkü indirme kayıtları onlara bağlıdır.
 - **Kişiye özel indirme.** Her indirmede yeni bir kod (`DL-XXXXX-XXXXX`) üretilir ve PDF'e görünür çapraz
-  filigran, alt bilgi, gizli kod kopyaları ve üst veri eklenir. Kişiye özel dosya bellekte üretilir, diske
-  yazılmaz.
+  filigran (ad, numara, tarih, kod), alt bilgi, gizli kod kopyaları ve üst veri eklenir. Her sayfanın kendi
+  işaretleri vardır ve gizli kopyaların bir kısmı sayfanın kendi içeriğine karışır; filigran nesnelerini
+  silmek tüm izleri silmez. Kişiye özel dosya bellekte üretilir, diske yazılmaz. PDF işleri ayrı süreçlerde
+  çalışır; uzun bir soruşturma indirmeleri bekletmez.
 - **İndirme kayıtları ve toplu indirme uyarısı.** Yönetici kimin, neyi, ne zaman, hangi IP ve tarayıcıyla
   indirdiğini görür. Son 7 günde saatlik sınıra ulaşan kullanıcılar işaretlenir.
-- **Sızıntı soruşturması.** Kodu elle girin ya da sızan PDF'i yükleyin. Üst veri silinmiş, sayfalar ayrılmış
-  veya kenarlar kırpılmış olsa bile kod bulunur.
-- **Otomatik saklama süresi.** İndirme kayıtları ve süresi dolan oturumlar 60 gün sonra silinir (ayarlanabilir).
-- **Hesap yönetimi.** Kullanıcı e-postasını ve parolasını değiştirebilir. Ad soyad ve öğrenci numarası
-  filigranda yer aldığı için değiştirilemez.
+- **Sızıntı soruşturması.** Kodu elle girin ya da sızan PDF'i, ekran görüntüsünü veya fotoğrafı yükleyin. Üst
+  veri silinmiş, sayfalar ayrılmış veya kenarlar kırpılmış olsa bile kod bulunur. Görseller ve metni olmayan
+  sayfalar OCR (Tesseract) ile okunur; yanlış okunan bir kod en yakın kayıtlı kodlarla eşleştirilir, hiç kod
+  yoksa filigranda adı veya numarası geçen hesaplar önerilir.
+- **Denetim kaydı.** Yönetici işlemleri, soruşturmalar ve hesap güvenliği olayları (kilitlenme, parola ve
+  2FA değişiklikleri) tarih ve IP ile `/admin/audit` sayfasında tutulur.
+- **Otomatik saklama süresi.** İndirme kayıtları ve süresi dolan oturumlar 60 gün, denetim kayıtları 365 gün
+  sonra; kapatılan hesaplar, onlara bağlı indirme kaydı kalmayınca silinir (hepsi ayarlanabilir).
+- **Hesap yönetimi.** Kullanıcı e-postasını ve parolasını değiştirir, iki adımlı doğrulamayı açar ve hesabını
+  kapatabilir. Ad soyad ve öğrenci numarası filigranda yer aldığı için değiştirilemez.
+- **E-postasız parola sıfırlama.** Yönetici tek kullanımlık (24 saat geçerli) bir bağlantı üretip kullanıcıya
+  iletir. Son yönetici için `python -m app.cli reset-password` vardır.
+- **İki adımlı doğrulama (TOTP).** Öğrenciler için isteğe bağlı, yöneticiler için zorunlu
+  (`ADMIN_2FA_REQUIRED`).
 - **KVKK aydınlatma metni ve kaynak kodu bağlantısı.** Metin, neyin işaretlendiğini ve kaydedildiğini
   açıkça belirtir. AGPL gereği her sayfada kaynak koduna bağlantı bulunur.
 
@@ -399,7 +453,9 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
 | Migration | Alembic 1.20 |
 | Yapılandırma | pydantic-settings 2.16, `.env` dosyası ve ortam değişkenleri |
 | Parola | argon2-cffi 25.1 (Argon2id) |
-| PDF işleme ve filigran | PyMuPDF 1.28 (AGPL-3.0) |
+| PDF işleme ve filigran | PyMuPDF 1.28 (AGPL-3.0), ayrı işçi süreçlerde |
+| OCR (sızıntı soruşturması) | Tesseract (Türkçe + İngilizce), Docker imajında |
+| İki adımlı doğrulama | TOTP (RFC 6238, yerleşik), QR kod için segno 1.6 |
 | Ofis dönüştürme | LibreOffice (arka planda çalışan, arayüzsüz), Docker imajında |
 | Konteyner | Docker, Docker Compose; Debian tabanlı `python:3.12-slim` imajı |
 | Testler | pytest 9.2, FastAPI test istemcisi |
@@ -437,10 +493,13 @@ otomatik uygulanır.
 1. Öğrenciler `/register` sayfasından kayıt olur (durum: onay bekliyor).
 2. Yönetici `/admin/users` sayfasından onaylar veya engeller.
 3. Öğrenciler ve yönetici `/upload` sayfasından not yükler; öğrenci kendi notlarını `/my-notes`
-   sayfasında izler. Yönetici `/admin/documents` sayfasından notları pasife alır.
+   sayfasında izler, düzenler ve yayından kaldırır. Yönetici `/admin/documents` sayfasından notları düzenler
+   ve pasife alır.
 4. Öğrenciler ana sayfada arama yapıp kişiye özel PDF indirir (kullanıcı başına saatte 30).
-5. Yönetici `/admin/downloads` ve `/admin/investigate` sayfalarını kullanır.
-6. Herkes `/account` sayfasından e-postasını ve parolasını değiştirebilir.
+5. Yönetici `/admin/downloads`, `/admin/investigate` ve `/admin/audit` sayfalarını kullanır, `/admin/users`
+   sayfasından parola sıfırlama bağlantısı üretir. Yöneticiler ilk girişte iki adımlı doğrulamayı kurar.
+6. Herkes `/account` sayfasından e-postasını ve parolasını değiştirebilir, iki adımlı doğrulamayı açabilir
+   ve hesabını kapatabilir.
 
 ## Ayarlar
 
@@ -462,7 +521,13 @@ otomatik uygulanır.
 | `CLIENT_IP_HEADER` | boş | Ziyaretçi IP'sini taşıyan başlık. Cloudflare arkasında `CF-Connecting-IP`. |
 | `KVKK_CONTROLLER_NAME` | yer tutucu | Aydınlatma metnindeki veri sorumlusu. |
 | `KVKK_CONTACT_EMAIL` | yer tutucu | Aydınlatma metnindeki iletişim adresi. |
-| `RETENTION_DAYS` | `60` | İndirme kayıtlarının silineceği gün sayısı. |
+| `RETENTION_DAYS` | `60` | İndirme kayıtlarının (ve `scripts/backup.sh` yedeklerinin) silineceği gün sayısı. |
+| `AUDIT_RETENTION_DAYS` | `365` | Denetim kayıtlarının silineceği gün sayısı. |
+| `ADMIN_2FA_REQUIRED` | `true` | Yöneticiler iki adımlı doğrulamayı kurmak zorundadır. |
+| `PDF_WORKERS` / `PDF_HEAVY_WORKERS` | `2` / `1` | İndirmeler / yükleme ve soruşturmalar için işçi süreç sayısı. `0`: web sürecinde çalışır. |
+| `OCR_LANGUAGES` | `tur+eng` | Soruşturmada kullanılan Tesseract dilleri. |
+| `CONVERTER_SPOOL_DIR` | boş | Dönüştürücü konteynerin ortak klasörü. Compose ayarlar; boşsa web sürecinde dönüştürülür. |
+| `BACKUP_AGE_RECIPIENT` | boş | `scripts/backup.sh`'ın yedekleri şifrelediği `age` açık anahtarı. |
 | `SOURCE_CODE_URL` | bu deponun adresi | Sayfa altındaki kaynak kodu bağlantısı (AGPL). |
 
 ## Deploy
@@ -538,21 +603,28 @@ CLIENT_IP_HEADER=CF-Connecting-IP
 Yedek; veritabanını ve yüklenen dosyaları birlikte içerir. `.env` dosyasını ayrıca saklayın.
 
 > Yedekler kişisel veri (ad, e-posta, öğrenci no, IP, parola özetleri) içerir. Şifreli, erişimi kısıtlı ve
-> sunucudan ayrı bir yerde tutun. Otomatik silme yedeklere ulaşmaz: **60 günden eski yedekleri siz silin.**
-> Eski bir yedeği geri yüklerseniz süresi dolmuş kayıtlar uygulama açılırken yeniden silinir.
+> sunucudan ayrı bir yerde tutun.
 
 ### Yedek alma
 
-Tutarlı bir kopya için uygulama kısa süre durdurulur. Hedef klasör **yeni** olmalıdır; varsa dosyalar bir
-alt klasöre kopyalanır.
+`scripts/backup.sh` site çalışırken yedek alır: veritabanı SQLite'ın yedekleme arayüzüyle tutarlı kopyalanır,
+sonra yüklenen dosyalar eklenir. `BACKUP_AGE_RECIPIENT` ayarlıysa arşivi ve `.env` kopyasını
+[age](https://age-encryption.org) ile şifreler; `RETENTION_DAYS` gününden eski yedekleri, aydınlatma metninde
+söz verildiği gibi siler.
 
 ```bash
-docker compose stop web
-docker compose cp web:/app/storage ./backups/2026-01-31
-docker compose start web
+age-keygen -o backup-key.txt      # bir kez, kendi bilgisayarınızda; bu dosya sunucuda DURMAMALI
+# çıktıdaki açık anahtarı (age1...) sunucudaki .env'e yazın: BACKUP_AGE_RECIPIENT=age1...
+./scripts/backup.sh
 ```
 
-Yedekte `app.db`, `originals/` ve `masters/` bulunduğunu kontrol edin.
+Her gün cron ile (`crontab -e`):
+
+```
+30 3 * * * /srv/secure-note/scripts/backup.sh >> $HOME/backups/backup.log 2>&1
+```
+
+Yedekleri sunucu dışına da kopyalayın; oradaki 60 günden eski kopyaları siz silin.
 
 ### Geri yükleme
 
@@ -560,10 +632,11 @@ Yedekte `app.db`, `originals/` ve `masters/` bulunduğunu kontrol edin.
 mevcut durumun da yedeğini alın.
 
 ```bash
-docker compose stop web
+age -d -i backup-key.txt storage-2026-01-31-033000.tar.gz.age > restore.tar.gz   # şifreliyse
+docker compose stop
 docker compose down -v
 docker compose create web
-docker compose cp ./backups/2026-01-31/. web:/app/storage
+gunzip -c restore.tar.gz | docker compose cp - web:/app/storage
 docker compose run --rm --no-deps --user root web chown -R appuser:appuser /app/storage
 docker compose up -d
 ```
@@ -579,7 +652,8 @@ Silme uygulama açılırken ve sonra saatte bir çalışır. Elle çalıştırma
 docker compose exec web python -m app.cli purge
 ```
 
-Kullanıcı hesapları ve dokümanlar otomatik silinmez. Uygulama erişim günlüğü tutmaz, bu yüzden IP adresleri
+Açık hesaplar ve dokümanlar otomatik silinmez; kapatılan hesaplar, indirme kayıtları silinince silinir.
+Denetim kayıtları `AUDIT_RETENTION_DAYS` gün sonra silinir. Uygulama erişim günlüğü tutmaz, bu yüzden IP adresleri
 birikmez. Ters vekil sunucunun günlükleri ise IP içerir; onları da en fazla 60 gün saklayacak şekilde
 ayarlayın (ör. `logrotate` ile).
 
@@ -591,6 +665,8 @@ görünür ad ve numara ise okunmaya devam eder.
 - Parolalar Argon2id ile özetlenir; 10 ile 128 karakter olmalıdır.
 - Sunucu tarafı oturum. Çerez imzalı, `HttpOnly`, `Secure`, `SameSite=Lax`. Veritabanında yalnızca
   oturum belirtecinin özeti tutulur.
+- Her hesap için iki adımlı doğrulama (TOTP, RFC 6238); yöneticiler için zorunlu. Kodlar tekrar
+  kullanılamaz; kullanıcı başına 15 dakikada 5 hatalı kod.
 - Tüm POST istekleri CSRF belirteciyle korunur. Başka sitelerden açılan indirme bağlantıları reddedilir
   (`Sec-Fetch-Site` ve `Referer` denetimi).
 - Sınırlar: IP + e-posta başına 15 dakikada 5 hatalı giriş; IP başına 15 dakikada 50 hatalı giriş; IP
@@ -602,7 +678,12 @@ görünür ad ve numara ise okunmaya devam eder.
   daha önce indirilmiş kopyalar kabul edilmez. Dışarıdan içerik yükleyen ofis dosyaları reddedilir,
   LibreOffice makrolar ve bağlantılı içerik kapalı çalışır, PDF'lerden betik, ek dosya ve otomatik eylemler
   temizlenir.
-- İstek boyutu sınırlıdır (formlar için 64 KB, yüklemeler için `MAX_UPLOAD_MB`).
+- İstek boyutu sınırlıdır (formlar için 64 KB, yüklemeler için `MAX_UPLOAD_MB`; yükleme boyutu yalnızca
+  imzalı oturum çereziyle, böylece giriş yapmamış biri büyük veri gönderemez).
+- LibreOffice ayrı bir konteynerde çalışır: ağ yok, veritabanı, yüklenen dosyalar ve `SECRET_KEY` yok; yalnızca
+  ortak bir kuyruk klasörünü görür. İki konteyner de salt okunur kök dosya sistemi, Linux yetkileri olmadan,
+  `no-new-privileges` ve bellek sınırıyla çalışır.
+- SQLite WAL modunda ve bekleme süresiyle çalışır; okuyanlar yazanı beklemez.
 - Yanıt başlıkları ([app/headers.py](app/headers.py)): sıkı `Content-Security-Policy` (`default-src 'none'`),
   `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`,
   `Cross-Origin-Resource-Policy`, `Permissions-Policy`, HTTPS'te `Strict-Transport-Security`; sayfalarda
@@ -611,11 +692,11 @@ görünür ad ve numara ise okunmaya devam eder.
 
 ## Sınırlar
 
-- Ekran görüntüsü, fotoğraf ve çıktılarda yalnızca görünür filigran kalır.
-- PDF araçlarını bilen biri izleri temizlemeye çalışabilir.
+- Ekran görüntüsü, fotoğraf ve çıktılarda yalnızca görünür filigran kalır. Yeterince netse OCR onu okur;
+  bulanık veya çok kırpılmış fotoğraflar okunamayabilir.
+- PDF araçlarını bilen biri yeterince uğraşırsa izleri yine de temizleyebilir.
 - Öğrenci yüklemeleri yayından önce incelenmez; uygunsuz veya telifli içeriği yönetici takip etmelidir.
-  Dosya dönüştürme uygulamayla aynı konteynerde çalışır.
-- E-posta ile parola sıfırlama yoktur.
+- E-posta ile parola sıfırlama yoktur; sıfırlama bağlantısını yönetici verir.
 - E-posta adresleri doğrulanmaz; onay verirken kişiyi siz kontrol edin.
 - Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderir; bu durumda başka siteden gelen indirme
   bağlantısı ayırt edilemez.
@@ -637,7 +718,9 @@ python -m app.cli create-admin --email admin@example.com --name "Ad Soyad"
 uvicorn app.main:app --reload
 ```
 
-Testler: `pytest`. LibreOffice kurulu değilse dönüştürme testleri atlanır ve yalnızca PDF yüklenebilir.
+Testler: `pytest`, lint: `ruff check app tests migrations/env.py`. LibreOffice veya Tesseract kurulu
+değilse ilgili testler atlanır. CI (GitHub Actions) her şeyi Docker imajında çalıştırır, orada hiçbir test
+atlanmaz; Dependabot her hafta bağımlılık güncellemesi önerir.
 
 Filigranı web uygulaması olmadan denemek (sonuç `storage/sample/filigranli.pdf`):
 
@@ -667,7 +750,9 @@ ve uygulamanın yanıt verdiğini kontrol eder. Veriyi silmez.
 | Giriş yapılıyor ama giriş sayfasına dönülüyor | Site HTTP ile açılıyor; `Secure` çerez gönderilmiyor. HTTPS kullanın. `COOKIE_SECURE=false` yalnızca yerel geliştirmede. |
 | "Form doğrulanamadı" | Sayfa uzun süre açık kalmış; yenileyin. |
 | Word/PowerPoint yüklenemiyor | Dosya bozuk veya parolalı ya da dönüştürme süresi aşıldı. Docker dışında LibreOffice eksik olabilir. |
-| Yönetici parolası unutuldu | `create-admin` ile yeni bir yönetici oluşturup eskisini engelleyin. |
+| Yönetici parolası unutuldu | `docker compose exec web python -m app.cli reset-password --email admin@example.com` |
+| Yönetici 2FA telefonunu kaybetti | `docker compose exec web python -m app.cli disable-2fa --email admin@example.com` |
+| Word/PowerPoint yüklerken "dönüştürme servisi çalışmıyor" | `docker compose ps converter` ve `docker compose logs converter` ile bakın. |
 | `port is already allocated` | 8000 portunu başka bir program veya eski bir kurulum kullanıyor. |
 
 ## Yayın öncesi kontrol listesi
@@ -680,7 +765,8 @@ ve uygulamanın yanıt verdiğini kontrol eder. Veriyi silmez.
 - [ ] `.env`: yeni ve güçlü `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
 - [ ] HTTPS ters vekil kuruldu, `FORWARDED_ALLOW_IPS` ayarlandı ve gerçek IP görünüyor.
 - [ ] Deneme hesapları ve dokümanları temizlendi (temiz bir volume ile başlamak en kolayı).
-- [ ] Yedekleme planlandı ve geri yükleme bir kez denendi.
+- [ ] `BACKUP_AGE_RECIPIENT` ayarlı, `scripts/backup.sh` cron ile her gün çalışıyor ve geri yükleme bir kez denendi.
+- [ ] Tüm yöneticiler iki adımlı doğrulamayı kurdu.
 - [ ] Docker ve Python bağımlılıkları için güvenlik güncellemeleri takip ediliyor.
 
 ## Lisans

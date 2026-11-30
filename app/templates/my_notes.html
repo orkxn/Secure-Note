@@ -4,7 +4,7 @@
   <div class="page-head">
     <div>
       <h1>Notlarım</h1>
-      <p>Yüklediğiniz notlar ve yayın durumları. Bir notun kaldırılmasını isterseniz yöneticiye başvurun.</p>
+      <p>Yüklediğiniz notlar ve yayın durumları. Notlarınızı düzenleyebilir veya yayından kaldırabilirsiniz.</p>
     </div>
     <a class="button" href="/upload">+ Not yükle</a>
   </div>
@@ -15,7 +15,7 @@
         <li class="note-card">
           <div class="note-top">
             {% include "_note_type.html" %}
-            <span class="badge {{ 'active' if document.is_active else 'blocked' }}">{{ "Yayında" if document.is_active else "Yayından kaldırıldı" }}</span>
+            <span class="badge {{ 'active' if document.is_active else 'blocked' }}">{{ "Yayında" if document.is_active else ("Siz kaldırdınız" if document.withdrawn else "Yönetici kaldırdı") }}</span>
           </div>
           <h3>{{ document.title }}</h3>
           {% if document.description %}<p>{{ document.description }}</p>{% endif %}
@@ -25,6 +25,20 @@
             <span>{{ document.created_at | localtime }}</span>
           </div>
           <span class="hint">Adınız {{ "görünüyor" if document.show_uploader else "gizli" }}.</span>
+          <div class="actions">
+            <a class="button secondary" href="/documents/{{ document.id }}/edit">Düzenle</a>
+            {% if document.is_active %}
+              <form method="post" action="/documents/{{ document.id }}/withdraw">
+                {% include "_csrf.html" %}
+                <button type="submit" class="danger">Yayından kaldır</button>
+              </form>
+            {% elif document.withdrawn %}
+              <form method="post" action="/documents/{{ document.id }}/republish">
+                {% include "_csrf.html" %}
+                <button type="submit">Yeniden yayınla</button>
+              </form>
+            {% endif %}
+          </div>
         </li>
       {% endfor %}
     </ul>

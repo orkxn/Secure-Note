@@ -148,7 +148,7 @@ def test_my_notes_shows_only_own_with_status(client, db, student, admin, make_us
     post(client, "/logout")
     login(client, student.email)
     page = client.get("/my-notes").text
-    assert "Benim Notum" in page and "Yayından kaldırıldı" in page
+    assert "Benim Notum" in page and "Yönetici kaldırdı" in page
 
 
 def test_student_cannot_remove_or_restore_notes(client, db, student):
@@ -347,3 +347,72 @@ def test_zip_bomb_is_refused(monkeypatch):
     monkeypatch.setattr(converter, "_MAX_UNPACKED_BYTES", 10_000)
     with pytest.raises(ConversionError):
         check_no_external_content(docx_with("", {"word/big.bin": b"0" * 20_000}))
+
+
+# --- Editing and withdrawing own notes ---------------------------------------
+
+
+def test_uploader_edits_texts_and_course_is_normalised(client, db, student, make_user):
+    login(client, student.email)
+    upload(client, title="Eski", course="mat101")
+    (doc,) = documents(db)
+    assert doc.course == "MAT 101"
+    assert "Eski" in client.get(f"/documents/{doc.id}/edit").text
+    response = post(
+        client, f"/documents/{doc.id}/edit",
+        {"title": "Yeni Başlık", "course": "ceng383", "description": "Açıklama", "show_name": "1"},
+    )
+    assert response.status_code == 303
+    doc = documents(db)[0]
+    assert (doc.title, doc.course, doc.course_key, doc.show_uploader) == (
+        "Yeni Başlık", "CENG 383", "ceng383", True
+    )
+    assert "yeni başlik" in doc.search_text  # folded: ı and i are the same letter
+    assert post(client, f"/documents/{doc.id}/edit", {"title": "", "course": "x"}).status_code == 400
+    post(client, "/logout")
+
+    other = make_user("diger@example.com", student_no="222")
+    login(client, other.email)
+    assert client.get(f"/documents/{doc.id}/edit").status_code == 404
+    assert post(client, f"/documents/{doc.id}/edit", {"title": "x", "course": "y"}).status_code == 404
+    assert post(client, f"/documents/{doc.id}/withdraw").status_code == 404
+
+
+def test_admin_edits_but_does_not_change_name_visibility(client, db, student, admin):
+    login(client, student.email)
+    upload(client, show_name="1")
+    (doc,) = documents(db)
+    post(client, "/logout")
+    login(client, admin.email)
+    response = post(client, f"/documents/{doc.id}/edit", {"title": "Düzeltildi", "course": "MAT 101"})
+    assert response.headers["location"] == "/admin/documents"
+    doc = documents(db)[0]
+    assert doc.title == "Düzeltildi" and doc.show_uploader
+
+
+def test_withdraw_and_republish(client, db, student, admin):
+    login(client, student.email)
+    upload(client, title="Benim Notum")
+    (doc,) = documents(db)
+    assert post(client, f"/documents/{doc.id}/withdraw").status_code == 303
+    doc = documents(db)[0]
+    assert not doc.is_active and doc.withdrawn
+    assert "Siz kaldırdınız" in client.get("/my-notes").text
+    assert "Benim Notum" not in client.get("/").text
+    assert post(client, f"/documents/{doc.id}/republish").status_code == 303
+    assert documents(db)[0].is_active
+    post(client, "/logout")
+
+    # Removed by an admin: the uploader cannot bring it back.
+    login(client, admin.email)
+    post(client, f"/admin/documents/{doc.id}/deactivate")
+    post(client, "/logout")
+    login(client, student.email)
+    assert post(client, f"/documents/{doc.id}/republish").status_code == 403
+    assert not documents(db)[0].is_active
+
+
+def test_upload_form_suggests_existing_courses(client, db, student):
+    login(client, student.email)
+    upload(client, course="ceng 383")
+    assert '<option value="CENG 383">' in client.get("/upload").text

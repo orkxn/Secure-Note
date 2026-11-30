@@ -16,11 +16,8 @@
   {% endif %}
 
   <form method="get" action="/admin/downloads" class="inline-form">
-    <label>Kullanıcı
-      <select name="user_id">
-        <option value="">Tümü</option>
-        {% for u in users %}<option value="{{ u.id }}" {% if u.id == selected_user %}selected{% endif %}>{{ u.full_name }} ({{ u.email }})</option>{% endfor %}
-      </select>
+    <label>Kullanıcı (e-posta veya öğrenci no)
+      <input name="user" maxlength="255" value="{{ user_field }}" placeholder="Tümü">
     </label>
     <label>Doküman
       <select name="document_id">
@@ -32,6 +29,8 @@
     <a href="/admin/downloads">Temizle</a>
   </form>
 
+  {% if selected_user_row %}<p>Kullanıcı: <strong>{{ selected_user_row.full_name }}</strong>{% if selected_user_row.student_no %} · {{ selected_user_row.student_no }}{% endif %}</p>
+  {% elif selected_user == -1 %}<p class="alert" role="alert">Bu e-posta veya öğrenci numarasıyla kullanıcı bulunamadı.</p>{% endif %}
   <p class="muted">{{ total }} kayıt</p>
   {% if downloads %}
   <div class="table-wrap">
@@ -54,11 +53,10 @@
   </div>
   {% endif %}
   {% if page_count > 1 %}
-    {% set base = "/admin/downloads?user_id=" ~ (selected_user or "") ~ "&document_id=" ~ (selected_document or "") %}
     <p class="filters">
-      {% if page > 1 %}<a href="{{ base }}&page={{ page - 1 }}">← Daha yeni</a>{% endif %}
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Daha yeni</a>{% endif %}
       <span>Sayfa {{ page }} / {{ page_count }}</span>
-      {% if page < page_count %}<a href="{{ base }}&page={{ page + 1 }}">Daha eski →</a>{% endif %}
+      {% if page < page_count %}<a href="{{ page_url(page + 1) }}">Daha eski →</a>{% endif %}
     </p>
   {% endif %}
 {% endblock %}

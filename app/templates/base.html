@@ -45,10 +45,11 @@
       <div class="sub-bar">
         <nav class="sub-nav" aria-label="Yönetim">
           <span>Yönetim</span>
-          {{ nav_link("/admin/users", "Kullanıcılar") }}
+          <a href="/admin/users"{% if path == "/admin/users" %} aria-current="page"{% endif %}>Kullanıcılar{% if request.state.pending_users %} <span class="badge pending" title="Onay bekleyen hesap">{{ request.state.pending_users }}</span>{% endif %}</a>
           {{ nav_link("/admin/documents", "Doküman yönetimi") }}
           {{ nav_link("/admin/downloads", "İndirme kayıtları") }}
           {{ nav_link("/admin/investigate", "Soruşturma") }}
+          {{ nav_link("/admin/audit", "Denetim kaydı") }}
         </nav>
       </div>
     {% endif %}

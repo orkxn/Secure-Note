@@ -67,6 +67,11 @@ def build_engine(url: str) -> Engine:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")  # SQLite ignores FKs by default
             cursor.execute("PRAGMA secure_delete=ON")  # overwrite deleted personal data
+            # Write-ahead log: readers no longer wait for a writer, and a writer waits up to
+            # 10 s for another one instead of failing with "database is locked".
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")  # safe with WAL; fewer disk flushes
+            cursor.execute("PRAGMA busy_timeout=10000")
             cursor.close()
 
     return engine

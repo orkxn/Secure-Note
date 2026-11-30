@@ -1,24 +1,37 @@
 """FastAPI application entry point."""
 
 import asyncio
+import logging
+import tempfile
 from contextlib import asynccontextmanager, suppress
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
+from app.db import get_db
 from app.headers import apply_security_headers
 from app.limits import BodySizeLimitMiddleware
+from app.pdfjobs import download_pool, heavy_pool
 from app.retention import purge_periodically
 from app.routers import account, admin, auth, documents, uploads
-from app.security import CSRF_SEED_COOKIE, LoginRequired, csrf_protect, set_cookie
+from app.security import (
+    CSRF_SEED_COOKIE,
+    LoginRequired,
+    TwoFactorSetupRequired,
+    csrf_protect,
+    set_cookie,
+)
 from app.templating import BASE_DIR, templates
 
 settings = get_settings()
-
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -29,6 +42,8 @@ async def lifespan(_app: FastAPI):
     purge_task.cancel()
     with suppress(asyncio.CancelledError):
         await purge_task
+    download_pool.shutdown()
+    heavy_pool.shutdown()
 
 
 app = FastAPI(
@@ -68,8 +83,16 @@ def _error_page(request: Request, status_code: int, message: str):
 
 
 @app.exception_handler(LoginRequired)
-async def login_required_handler(_request: Request, _exc: LoginRequired):
-    return RedirectResponse("/login", status_code=303)
+async def login_required_handler(_request: Request, exc: LoginRequired):
+    target = "/login"
+    if exc.next_path and exc.next_path != "/":
+        target += "?" + urlencode({"next": exc.next_path})
+    return RedirectResponse(target, status_code=303)
+
+
+@app.exception_handler(TwoFactorSetupRequired)
+async def two_factor_required_handler(_request: Request, _exc: TwoFactorSetupRequired):
+    return RedirectResponse("/account/2fa?required=1", status_code=303)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -117,5 +140,13 @@ def favicon_redirect() -> RedirectResponse:
 
 
 @app.get("/healthz", include_in_schema=False)
-def healthz() -> dict[str, str]:
+def healthz(db: Session = Depends(get_db)):
+    """Used by Docker and scripts/update.sh: the database answers and storage is writable."""
+    try:
+        db.execute(text("SELECT 1 FROM users LIMIT 1"))
+        with tempfile.TemporaryFile(dir=settings.storage_dir):
+            pass
+    except Exception:
+        logger.exception("health check failed")
+        return JSONResponse({"status": "error"}, status_code=503)
     return {"status": "ok"}

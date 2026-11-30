@@ -45,12 +45,12 @@ def strip_metadata(doc):
     doc.del_xml_metadata()
 
 
-def remove_all_codes_but_keep_name(data: bytes) -> bytes:
+def remove_all_codes_but_keep_name(data: bytes, code: str = CODE) -> bytes:
     """Strip metadata and redact every copy of the code from the page text."""
     with pymupdf.open(stream=data, filetype="pdf") as doc:
         strip_metadata(doc)
         for page in doc:
-            for area in page.search_for(CODE):
+            for area in page.search_for(code):
                 page.add_redact_annot(area)
             page.apply_redactions()
         return doc.tobytes(garbage=4, deflate=True)
@@ -256,8 +256,103 @@ def test_upload_larger_than_form_limit_is_accepted(client, admin):
 
 
 def test_only_admin_can_investigate(client, make_user):
-    assert client.get("/admin/investigate").headers["location"] == "/login"
+    assert client.get("/admin/investigate").headers["location"] == "/login?next=%2Fadmin%2Finvestigate"
     make_user()
     login(client, "ogrenci@example.com")
     assert client.get("/admin/investigate").status_code == 403
     assert post(client, "/admin/investigate", {"code": CODE}).status_code == 403
+
+
+# --- OCR, images and leads without a code --------------------------------------
+
+from app import investigate as investigate_module  # noqa: E402
+from app.investigate import find_codes_loose  # noqa: E402
+
+needs_ocr = pytest.mark.skipif(
+    investigate_module._ocr_language("eng") is None, reason="Tesseract not installed"
+)
+
+
+def screenshot(data: bytes, dpi: int = 110) -> bytes:
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        return doc[0].get_pixmap(dpi=dpi).tobytes("png")
+
+
+def test_find_codes_loose():
+    assert find_codes_loose("yasaktir. dl-7k3qx-9zd2m") == [CODE]
+    assert find_codes_loose("DL 7K3QX - 9ZD2M and DL-7K3QX-9ZD2M") == [CODE]
+    assert find_codes_loose("DL-7K3OX-9ZD2M") == ["DL-7K30X-9ZD2M"]  # O read as 0
+    assert find_codes_loose("DLL nothing here") == []
+
+
+@needs_ocr
+def test_screenshot_is_read_with_ocr():
+    report = analyze_pdf(screenshot(marked_pdf()), ".png", "tur+eng")
+    assert report.is_image and report.ocr_pages == [1]
+    assert CODE in [f.code for f in report.codes]
+
+
+@needs_ocr
+def test_rasterized_pdf_is_read_with_ocr():
+    report = analyze_pdf(edited(rasterized_at(marked_pdf(), 150), strip_metadata), ".pdf", "eng")
+    assert report.ocr_pages and CODE in [f.code for f in report.codes]
+
+
+def rasterized_at(data: bytes, dpi: int) -> bytes:
+    with pymupdf.open(stream=data, filetype="pdf") as source, pymupdf.open() as target:
+        for page in source:
+            copy = target.new_page(width=page.rect.width, height=page.rect.height)
+            copy.insert_image(copy.rect, pixmap=page.get_pixmap(dpi=dpi))
+        return target.tobytes()
+
+
+def test_without_ocr_the_page_says_so(client, admin, monkeypatch):
+    monkeypatch.setattr(investigate_module, "_ocr_language", lambda wanted: None)
+    login(client, admin.email)
+    page = send_file(client, screenshot(marked_pdf(), 50), name="ekran.png")
+    assert page.status_code == 200 and "Tesseract) kurulu değil" in page.text
+
+
+@needs_ocr
+def test_uploaded_screenshot_identifies_the_downloader(client, leaked):
+    data, record = leaked
+    page = send_file(client, screenshot(data, 150), name="ekran.png")
+    assert page.status_code == 200
+    # Found exactly or, after a misread letter, as a close match.
+    assert record.code in page.text and "Çağrı Şahin" in page.text
+
+
+def test_misread_code_suggests_close_records(client, leaked, monkeypatch):
+    data, record = leaked
+    misread = record.code[:-1] + ("0" if record.code[-1] != "0" else "1")
+    fake = investigate_module.Report(
+        page_count=1, scanned_pages=1, codes=[investigate_module.FoundCode(misread, pages=[1])],
+        has_text=True, relevant_lines=[], previews=[], is_image=True, ocr_pages=[1],
+    )
+    monkeypatch.setattr("app.routers.admin.analyze_pdf", lambda *args: fake)
+    page = send_file(client, screenshot(data, 50), name="ekran.png")
+    assert "Benzer kayıtlı kodlar" in page.text and record.code in page.text
+    assert "masum@example.com" not in page.text
+
+
+def test_name_in_watermark_is_suggested_when_code_is_gone(client, leaked):
+    # A fixed code (not the random one of `leaked`), so the redacted areas are always the same.
+    page = send_file(client, remove_all_codes_but_keep_name(marked_pdf()))
+    assert "Filigran satırlarında geçen hesaplar" in page.text
+    section = page.text.split("Filigran satırlarında geçen hesaplar")[1].split("</section>")[0]
+    assert "Çağrı Şahin" in section and "Masum Kişi" not in section
+
+
+def test_unsupported_investigation_file_type(client, admin):
+    login(client, admin.email)
+    assert send_file(client, b"x", name="a.docx").status_code == 400
+
+
+def test_investigations_are_audited(client, db, leaked):
+    from app.models import AuditEvent
+
+    data, record = leaked
+    send_file(client, data)
+    db.expire_all()
+    event = db.scalars(select(AuditEvent)).one()
+    assert event.action == "investigate.file" and record.code in event.detail

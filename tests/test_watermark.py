@@ -8,7 +8,13 @@ import pytest
 
 from app.cli import main
 from app.codes import ALPHABET, find_codes, generate_code, is_valid_code
-from app.watermark import HIDDEN_POSITIONS, WatermarkError, watermark_pdf
+from app.watermark import (
+    CONTENT_HIDDEN_POSITIONS,
+    HIDDEN_POSITIONS,
+    WatermarkError,
+    prepare_master,
+    watermark_pdf,
+)
 
 CODE = "DL-7K3QX-9ZD2M"
 # 22:30 UTC is already the next day in Turkey.
@@ -77,10 +83,65 @@ def test_required_traces():
         for number, page in enumerate(doc, start=1):
             text = page.get_text()
             assert f"Original content {number}" in text
-            assert "Çağrı Işık Şöğüt İnönü · 20230001 · 15.03.2026" in text
+            assert f"Çağrı Işık Şöğüt İnönü · 20230001 · 15.03.2026 · {CODE}" in text
             assert "için kişiye özel üretilmiştir. Paylaşılması yasaktır." in text
-            # hidden copies plus the footer
-            assert text.count(CODE) == len(HIDDEN_POSITIONS) + 1
+            # hidden copies (overlay and page content) plus the footer and the diagonal
+            hidden = len(HIDDEN_POSITIONS) + len(CONTENT_HIDDEN_POSITIONS)
+            assert text.count(CODE) == hidden + 2
+
+
+def test_shared_and_inherited_resources():
+    """Pages that share one /Resources dictionary, inherited from the page tree."""
+    with pymupdf.open(stream=make_pdf(A4, A4, A4), filetype="pdf") as doc:
+        shared = doc.xref_object(int(doc.xref_get_key(doc[0].xref, "Resources")[1].split()[0]))
+        root = int(doc.xref_get_key(doc[0].xref, "Parent")[1].split()[0])
+        doc.xref_set_key(root, "Resources", shared)
+        for page in doc:
+            doc.xref_set_key(page.xref, "Resources", "null")
+        master = doc.tobytes()
+    result = watermark_pdf(master, Person(), CODE, WHEN)
+    for number, text in enumerate(page_texts(result), start=1):
+        assert f"Original content {number}" in text and "Paylaşılması" in text
+
+
+def _strip_overlays(data: bytes) -> bytes:
+    """What someone removing the watermark objects would do: empty every form XObject."""
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        for xref in range(1, doc.xref_length()):
+            if doc.xref_get_key(xref, "Subtype")[1] == "/Form":
+                doc.update_stream(xref, b"")
+        return doc.tobytes()
+
+
+def test_every_page_has_its_own_overlay_and_traces_survive_its_removal():
+    result = watermark_pdf(make_pdf(A4, A4, A4), Person(), CODE, WHEN)
+    with pymupdf.open(stream=result, filetype="pdf") as doc:
+        overlays = [{x[0] for x in page.get_xobjects()} for page in doc]
+        assert not overlays[0] & overlays[1] and not overlays[1] & overlays[2]
+        # The hidden copies are part of each page's single content stream.
+        assert all(len(page.get_contents()) == 1 for page in doc)
+    for number, text in enumerate(page_texts(_strip_overlays(result)), start=1):
+        assert f"Original content {number}" in text
+        assert "Paylaşılması" not in text  # the visible marks were in the overlay ...
+        assert text.count(CODE) == len(CONTENT_HIDDEN_POSITIONS)  # ... these were not
+
+
+def test_hidden_positions_differ_per_page():
+    result = watermark_pdf(make_pdf(A4, A4), Person(), CODE, WHEN)
+    with pymupdf.open(stream=result, filetype="pdf") as doc:
+        positions = [
+            sorted(tuple(round(v) for v in s["bbox"][:2]) for s, _ in visible_spans(page)
+                   if s["text"] == CODE)
+            for page in doc
+        ]
+    assert len(positions[0]) == len(HIDDEN_POSITIONS) + len(CONTENT_HIDDEN_POSITIONS)
+    assert positions[0] != positions[1]
+
+
+def test_prepare_master():
+    prepared = prepare_master(make_pdf(A4, A4), Person(), CODE)
+    assert prepared.page_count == 2 and not prepared.contains_codes
+    assert prepare_master(watermark_pdf(make_pdf(A4), Person(), CODE, WHEN), Person(), CODE).contains_codes
 
 
 def test_master_is_not_modified_and_marks_differ_per_download():

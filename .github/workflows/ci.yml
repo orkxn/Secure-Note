@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.6
+      - run: ruff check app tests migrations/env.py
+      - run: bash -n scripts/update.sh scripts/backup.sh
+
+  test:
+    # In the production image, so the LibreOffice and Tesseract tests run too
+    # (they are skipped on machines without them).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t secure-note:ci .
+      - name: Run tests in the image
+        run: >
+          docker run --rm --user root -v "$PWD:/src" -w /src secure-note:ci
+          sh -c "pip install -q -r requirements-dev.txt && python -m pytest -rs -p no:cacheprovider"
+      - name: Check docker-compose.yml
+        run: |
+          printf 'SECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+          docker compose config --quiet

@@ -190,12 +190,43 @@ def test_list_grouping_and_search(client, admin, student):
     login(client, student.email)
 
     page = client.get("/").text
-    assert page.index(">FİZ101 <span") < page.index(">MAT102 <span")
-    for query in ("integral", "İNTEGRAL", "mat102"):
+    assert page.index(">FİZ 101 <span") < page.index(">MAT 102 <span")
+    for query in ("integral", "İNTEGRAL", "mat102", "MAT 102"):
         result = client.get("/", params={"q": query}).text
         assert "İntegral Notları" in result and "Kinematik" not in result, query
     assert "Kinematik" in client.get("/", params={"q": "HAREKET"}).text
     assert "eşleşen not yok" in client.get("/", params={"q": "yokboyle"}).text
+
+
+def test_same_course_spelled_differently_is_one_group(client, db, admin, student):
+    login(client, admin.email)
+    for title, course in (("Hafta 1", "CENG 383"), ("Hafta 2", "CENG383"), ("Hafta 3", "ceng-383"),
+                          ("Ödev", "CENG 383 Veri Yapıları"), ("Başka", "CENG 384")):
+        assert upload(client, data=sample_pdf(1 + len(title)), title=title, course=course).status_code == 303
+    post(client, "/logout")
+    login(client, student.email)
+    page = client.get("/").text
+    assert page.count(">CENG 383 <span") == 1 and ">CENG 383 <span class=\"count\">4<" in page
+    assert ">CENG 384 <span" in page
+    assert {d.course for d in db.scalars(select(Document))} == {
+        "CENG 383", "CENG 383 Veri Yapıları", "CENG 384"
+    }
+    only = client.get("/", params={"course": "ceng383"}).text
+    assert "Hafta 2" in only and "Ödev" in only and "Başka" not in only
+    assert "Hafta 1" in client.get("/", params={"q": "ceng383"}).text
+
+
+def test_list_pages(client, db, admin, student, monkeypatch):
+    monkeypatch.setattr(documents_router, "PAGE_SIZE", 2)
+    login(client, admin.email)
+    for number in range(5):
+        upload(client, data=sample_pdf(number + 1), title=f"Not {number}")
+    post(client, "/logout")
+    login(client, student.email)
+    first = client.get("/").text
+    assert "Sayfa 1 / 3" in first and first.count("PDF indir") == 2
+    assert client.get("/?page=3").text.count("PDF indir") == 1
+    assert client.get("/?page=99").status_code == 200
 
 
 def test_deactivated_document_is_hidden_and_not_downloadable(client, db, admin, student, document):

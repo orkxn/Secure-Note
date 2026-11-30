@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Denetim kaydı · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>Denetim kaydı</h1>
+  <p class="muted">Yönetici işlemleri, soruşturma sorguları ve hesap güvenliği olayları.
+    Kayıtlar {{ retention }} gün sonra otomatik silinir.</p>
+  <form method="get" action="/admin/audit" class="inline-form">
+    <label>İşlem
+      <select name="action">
+        <option value="">Tümü</option>
+        {% for key, label in actions.items() %}<option value="{{ key }}" {% if key == action %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Filtrele</button>
+    <a href="/admin/audit">Temizle</a>
+  </form>
+  <p class="muted">{{ total }} kayıt</p>
+  {% if events %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tarih</th><th>Yapan</th><th>İşlem</th><th>Hedef</th><th>Ayrıntı</th><th>IP</th></tr></thead>
+      <tbody>
+        {% for e in events %}
+        <tr>
+          <td>{{ e.created_at | localtime }}</td>
+          <td>{{ e.actor.full_name if e.actor else "-" }}</td>
+          <td>{{ actions.get(e.action, e.action) }}</td>
+          <td class="wrap">
+            {% if e.target_user %}{{ e.target_user.full_name }}{% if e.target_user.student_no %} ({{ e.target_user.student_no }}){% endif %}{% endif %}
+            {% if e.target_document %}{{ e.target_document.title }}{% endif %}
+            {% if not e.target_user and not e.target_document %}-{% endif %}
+          </td>
+          <td class="wrap">{{ e.detail or "-" }}</td>
+          <td>{{ e.ip_address or "-" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if page_count > 1 %}
+    <p class="filters">
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Daha yeni</a>{% endif %}
+      <span>Sayfa {{ page }} / {{ page_count }}</span>
+      {% if page < page_count %}<a href="{{ page_url(page + 1) }}">Daha eski →</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}

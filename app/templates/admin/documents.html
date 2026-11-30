@@ -31,13 +31,14 @@
           </td>
           <td>{{ d.created_at | localtime }}</td>
           <td><a href="/admin/downloads?document_id={{ d.id }}">{{ counts.get(d.id, 0) }}</a></td>
-          <td><span class="badge {{ 'active' if d.is_active else 'blocked' }}">{{ "Yayında" if d.is_active else "Pasif" }}</span></td>
-          <td>
+          <td><span class="badge {{ 'active' if d.is_active else 'blocked' }}">{{ "Yayında" if d.is_active else ("Yükleyen kaldırdı" if d.withdrawn else "Pasif") }}</span></td>
+          <td><div class="actions">
+            <a class="button secondary" href="/documents/{{ d.id }}/edit">Düzenle</a>
             <form method="post" action="/admin/documents/{{ d.id }}/{{ 'deactivate' if d.is_active else 'activate' }}">
               {% include "_csrf.html" %}
               <button type="submit" {% if d.is_active %}class="danger"{% else %}class="secondary"{% endif %}>{{ "Pasife al" if d.is_active else "Yayına al" }}</button>
             </form>
-          </td>
+          </div></td>
         </tr>
         {% endfor %}
       </tbody>
