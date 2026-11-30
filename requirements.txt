@@ -18,4 +18,4 @@ segno==1.6.6
 tzdata; sys_platform == "win32"
 # PDF watermarking (specified in MIMARI.md). Stay on 1.x: 2.x makes onnxruntime, numpy and
 # other packages mandatory, none of which are needed here.
-pymupdf==1.28.2
+pymupdf==2.2
