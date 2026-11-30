@@ -244,3 +244,76 @@ def test_timeout_is_reported(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "conversion_timeout_seconds", 1)
     with pytest.raises(ConversionError, match="tamamlanamadı"):
         converter.convert_to_pdf(b"x", ".docx")
+
+
+# --- Separate converter container (spool folder) -----------------------------
+
+import os  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import app.converter_worker as worker  # noqa: E402
+from app.config import get_settings  # noqa: E402
+
+
+@pytest.fixture
+def spool(tmp_path, monkeypatch):
+    """A running converter worker (with a fake LibreOffice) and the web side pointed at it."""
+    directory = tmp_path / "spool"
+
+    def fake_convert(data, extension, *, soffice, timeout):
+        if data == b"broken":
+            raise ConversionError("Dosya bozuk.")
+        if data == b"crash":
+            raise RuntimeError("internal detail")
+        return b"%PDF-converted:" + extension.encode() + data
+
+    monkeypatch.setattr(worker, "convert_locally", fake_convert)
+    monkeypatch.setattr(get_settings(), "converter_spool_dir", directory)
+    stop = threading.Event()
+    thread = threading.Thread(target=worker.run, args=(directory, 2, stop), daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not (directory / "heartbeat").exists() and time.monotonic() < deadline:
+        stop.wait(0.05)
+    yield directory
+    stop.set()
+    thread.join(timeout=5)
+
+
+def test_conversion_through_the_spool(spool):
+    assert convert_to_pdf(b"data", ".docx") == b"%PDF-converted:.docxdata"
+    with pytest.raises(ConversionError, match="Dosya bozuk."):
+        convert_to_pdf(b"broken", ".pptx")
+    with pytest.raises(ConversionError) as info:
+        convert_to_pdf(b"crash", ".docx")
+    assert "internal detail" not in str(info.value)
+    # Nothing is left behind in the shared folder.
+    assert [p.name for p in spool.rglob("*") if p.is_file()] == ["heartbeat"]
+
+
+def test_parallel_conversions_through_the_spool(spool):
+    results = {}
+
+    def convert(number):
+        results[number] = convert_to_pdf(f"job{number}".encode(), ".docx")
+
+    threads = [threading.Thread(target=convert, args=(n,)) for n in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert results == {n: f"%PDF-converted:.docxjob{n}".encode() for n in range(6)}
+
+
+def test_spool_without_running_converter(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "converter_spool_dir", tmp_path / "spool")
+    with pytest.raises(ConversionError, match="çalışmıyor"):
+        convert_to_pdf(b"x", ".docx")
+    (tmp_path / "spool").mkdir()
+    heartbeat = tmp_path / "spool" / "heartbeat"
+    heartbeat.touch()
+    old = time.time() - 600
+    os.utime(heartbeat, (old, old))
+    with pytest.raises(ConversionError, match="çalışmıyor"):
+        convert_to_pdf(b"x", ".docx")

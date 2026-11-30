@@ -26,7 +26,8 @@ class UserStatus(enum.StrEnum):
 
 
 def _str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
-    # native_enum=False -> VARCHAR + CHECK constraint, which behaves the same on SQLite and PostgreSQL.
+    # native_enum=False -> VARCHAR + CHECK constraint, which behaves the same on SQLite and
+    # PostgreSQL.
     return Enum(
         enum_cls,
         name=name,
@@ -52,6 +53,14 @@ class User(Base):
     kvkk_accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Set when the account is closed (by its owner or an admin). Login data is wiped at once;
+    # the row itself is deleted once no download record refers to it any more.
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Two-factor authentication (TOTP). `totp_pending` holds a secret during setup only.
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_pending: Mapped[str | None] = mapped_column(String(64))
+    # Last accepted time step, so one code cannot be used twice.
+    totp_last_step: Mapped[int | None] = mapped_column(Integer)
 
     downloads: Mapped[list["Download"]] = relationship(back_populates="user")
 
@@ -62,6 +71,14 @@ class User(Base):
     @property
     def is_active(self) -> bool:
         return self.status == UserStatus.ACTIVE
+
+    @property
+    def is_closed(self) -> bool:
+        return self.closed_at is not None
+
+    @property
+    def has_2fa(self) -> bool:
+        return self.totp_secret is not None
 
     def __repr__(self) -> str:
         return f"<User id={self.id} email={self.email!r} role={self.role} status={self.status}>"
@@ -74,6 +91,10 @@ class Document(Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
     course: Mapped[str] = mapped_column(String(100), index=True)
+    # Derived from title/course/description (app/courses.py); stored so SQLite can group,
+    # filter and search without loading every document.
+    course_key: Mapped[str] = mapped_column(String(100), index=True, server_default="")
+    search_text: Mapped[str] = mapped_column(Text, server_default="")
     # original_filename is display-only; it is never used to build a filesystem path.
     original_filename: Mapped[str] = mapped_column(String(255))
     original_path: Mapped[str] = mapped_column(String(500))
@@ -85,6 +106,8 @@ class Document(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # The uploader decides whether other users see their name on the note.
     show_uploader: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # True when the uploader took the note down themselves; only then may they republish it.
+    withdrawn: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     uploader: Mapped[User | None] = relationship()
     downloads: Mapped[list["Download"]] = relationship(back_populates="document")
@@ -127,3 +150,41 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
 
     user: Mapped[User] = relationship()
+
+
+class PasswordReset(Base):
+    """One-time password reset link created by an admin. Only a hash of the token is stored."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+class AuditEvent(Base):
+    """Who did what: admin actions, investigations and account security events."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    action: Mapped[str] = mapped_column(String(50), index=True)
+    target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    target_document_id: Mapped[int | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    detail: Mapped[str | None] = mapped_column(String(500))
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+
+    actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
+    target_user: Mapped[User | None] = relationship(foreign_keys=[target_user_id])
+    target_document: Mapped[Document | None] = relationship()

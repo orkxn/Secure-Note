@@ -4,15 +4,22 @@
 {% block content %}
   <h1>Kullanıcılar</h1>
   <p class="filters">
-    <a href="/admin/users" {% if not selected %}aria-current="page"{% endif %}>Tümü</a>
+    <a href="/admin/users{% if q %}?q={{ q | urlencode }}{% endif %}" {% if not selected %}aria-current="page"{% endif %}>Tümü</a>
     {% for value, label in status_labels.items() %}
-      <a href="/admin/users?status={{ value }}" {% if selected == value %}aria-current="page"{% endif %}>
+      <a href="/admin/users?status={{ value }}{% if q %}&q={{ q | urlencode }}{% endif %}" {% if selected == value %}aria-current="page"{% endif %}>
         {{ label }}{% if value == "pending" %} ({{ pending_count }}){% endif %}</a>
     {% endfor %}
   </p>
+  <form method="get" action="/admin/users" class="search" role="search">
+    {% if selected %}<input type="hidden" name="status" value="{{ selected }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Ad, e-posta veya öğrenci no" aria-label="Kullanıcı ara">
+    <button type="submit">Ara</button>
+    {% if q %}<a href="/admin/users{% if selected %}?status={{ selected }}{% endif %}" class="button secondary">Temizle</a>{% endif %}
+  </form>
   {% if not users %}
     <p class="muted">Kayıt bulunamadı.</p>
   {% else %}
+  <p class="muted">{{ total }} kullanıcı</p>
   <div class="table-wrap">
     <table>
       <thead>
@@ -24,13 +31,14 @@
         <tr>
           <td>{{ u.full_name }}
             {% if u.id in flagged %}<a class="badge blocked" href="/admin/downloads?user_id={{ u.id }}">Toplu indirme</a>{% endif %}</td>
-          <td>{{ u.email }}</td>
+          <td>{{ "-" if u.is_closed else u.email }}</td>
           <td>{{ u.student_no or "-" }}</td>
-          <td>{{ "Admin" if u.is_admin else "Kullanıcı" }}</td>
-          <td><span class="badge {{ u.status }}">{{ status_labels[u.status] }}</span></td>
+          <td>{{ "Admin" if u.is_admin else "Kullanıcı" }}{% if u.has_2fa %} <span class="hint" title="İki adımlı doğrulama açık">· 2FA</span>{% endif %}</td>
+          <td>{% if u.is_closed %}<span class="badge blocked">Kapatıldı</span>
+              {% else %}<span class="badge {{ u.status }}">{{ status_labels[u.status] }}</span>{% endif %}</td>
           <td>{{ u.created_at | localtime }}</td>
           <td>{{ u.last_login_at | localtime }}</td>
-          <td><div class="actions">
+          <td>{% if not u.is_closed %}<div class="actions">
             {% if u.status != "active" %}
               <form method="post" action="/admin/users/{{ u.id }}/approve">
                 {% include "_csrf.html" %}
@@ -43,11 +51,40 @@
                 <button type="submit" class="danger">Engelle</button>
               </form>
             {% endif %}
-          </div></td>
+            <details class="more">
+              <summary>Diğer</summary>
+              <div class="menu">
+                <form method="post" action="/admin/users/{{ u.id }}/reset-link">
+                  {% include "_csrf.html" %}
+                  <button type="submit" class="secondary">Parola sıfırlama bağlantısı</button>
+                </form>
+                {% if u.has_2fa %}
+                <form method="post" action="/admin/users/{{ u.id }}/reset-2fa">
+                  {% include "_csrf.html" %}
+                  <button type="submit" class="secondary">2FA'yı kaldır</button>
+                </form>
+                {% endif %}
+                {% if u.id != current_user.id %}
+                <form method="post" action="/admin/users/{{ u.id }}/close">
+                  {% include "_csrf.html" %}
+                  <label class="check"><input type="checkbox" name="confirm" value="1" required> Eminim</label>
+                  <button type="submit" class="danger">Hesabı kapat</button>
+                </form>
+                {% endif %}
+              </div>
+            </details>
+          </div>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% endif %}
+  {% if page_count > 1 %}
+    <nav class="filters pager" aria-label="Sayfalar">
+      {% if page > 1 %}<a href="{{ page_url(page - 1) }}">← Önceki</a>{% endif %}
+      <span>Sayfa {{ page }} / {{ page_count }}</span>
+      {% if page < page_count %}<a href="{{ page_url(page + 1) }}">Sonraki →</a>{% endif %}
+    </nav>
   {% endif %}
 {% endblock %}

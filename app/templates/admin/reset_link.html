@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Parola sıfırlama bağlantısı · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>Parola sıfırlama bağlantısı</h1>
+  <p><strong>{{ target.full_name }}</strong> ({{ target.email }}) için tek kullanımlık bağlantı:</p>
+  <pre>{{ link }}</pre>
+  <div class="notice">
+    Bağlantıyı yalnızca hesabın sahibine, kimliğini doğruladığınız bir kanaldan iletin.
+    {{ hours }} saat geçerlidir ve bir kez kullanılabilir. Bu sayfa kapandıktan sonra bağlantı
+    yeniden gösterilemez; gerekirse yenisini üretin (öncekiler geçersiz olur).
+  </div>
+  <p><a class="button secondary" href="/admin/users">Kullanıcılara dön</a></p>
+{% endblock %}

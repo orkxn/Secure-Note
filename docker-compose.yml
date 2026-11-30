@@ -1,21 +1,61 @@
 services:
   web:
     build: .
+    image: secure-note:local
     env_file: .env
     environment:
       # Always use the volume inside the container, regardless of local .env paths.
       DATABASE_URL: sqlite:////app/storage/app.db
       STORAGE_DIR: /app/storage
+      # Word/PowerPoint files are converted by the `converter` service below.
+      CONVERTER_SPOOL_DIR: /spool
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - storage:/app/storage
+      - spool:/spool
     restart: unless-stopped
+    # Hardening: nothing but the volumes and /tmp is writable, no extra privileges.
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 256
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 30s
       timeout: 5s
       retries: 3
 
+  # LibreOffice runs here, isolated from the application: no network, no database, no
+  # uploaded files, no SECRET_KEY (no env_file). It only sees the shared spool folder.
+  converter:
+    build: .
+    image: secure-note:local  # the same image as `web`, built once
+    command: ["python", "-m", "app.converter_worker", "/spool"]
+    environment:
+      HOME: /tmp
+      CONVERSION_TIMEOUT_SECONDS: ${CONVERSION_TIMEOUT_SECONDS:-60}
+      CONVERTER_WORKERS: "2"
+    network_mode: none
+    volumes:
+      - spool:/spool
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, time, sys; sys.exit(time.time() - os.stat('/spool/heartbeat').st_mtime > 60)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   storage:
+  spool:

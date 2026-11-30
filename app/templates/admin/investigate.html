@@ -16,10 +16,11 @@
 
     <form method="post" action="/admin/investigate" enctype="multipart/form-data" class="card">
       {% include "_csrf.html" %}
-      <h2>Sızan PDF'i yükle</h2>
-      <label>PDF dosyası (en fazla {{ max_upload_mb }} MB)
-        <input type="file" name="file" required accept=".pdf">
+      <h2>Sızan dosyayı yükle</h2>
+      <label>PDF, ekran görüntüsü veya fotoğraf (en fazla {{ max_upload_mb }} MB)
+        <input type="file" name="file" required accept="{{ extensions | join(',') }}">
       </label>
+      <span class="hint">Metni olmayan sayfalar ve görseller OCR ile okunur (sayfa başına birkaç saniye).</span>
       <button type="submit">İncele</button>
       <span class="muted">Dosya kaydedilmez, yalnızca incelenir.</span>
     </form>
@@ -27,8 +28,15 @@
 
   {% if report %}
     <h2>İnceleme sonucu: {{ filename }}</h2>
-    <p class="muted">{{ report.page_count }} sayfa{% if report.scanned_pages < report.page_count %}
-      (yalnızca ilk {{ report.scanned_pages }} sayfa incelendi){% endif %}</p>
+    <p class="muted">{{ "Görsel" if report.is_image else (report.page_count ~ " sayfa") }}{% if report.scanned_pages < report.page_count %}
+      (yalnızca ilk {{ report.scanned_pages }} sayfa incelendi){% endif %}{% if report.ocr_pages %}
+      · OCR ile okunan sayfa: {{ report.ocr_pages | join(", ") }}{% endif %}</p>
+    {% if not report.ocr_available %}
+      <p class="alert" role="alert">Sunucuda OCR (Tesseract) kurulu değil; görüntüdeki yazılar okunamadı.</p>
+    {% endif %}
+    {% if report.ocr_pages and report.codes %}
+      <p class="notice">OCR ile bulunan kodlar okuma hatası içerebilir; kaydı dosyadaki görünür adla karşılaştırın.</p>
+    {% endif %}
     {% if not report.codes %}
       <p class="alert" role="alert">Dosyada indirme kodu bulunamadı.</p>
     {% elif results | length > 1 %}
@@ -62,6 +70,16 @@
           <dt>Tarayıcı</dt><dd>{{ d.user_agent or "-" }}</dd>
         </dl>
         <p><a href="/admin/downloads?user_id={{ d.user_id }}">Bu kullanıcının tüm indirmeleri</a></p>
+      {% elif r.near %}
+        <p><strong>Bu kod kayıtlarda yok</strong>, ama OCR bir harfi yanlış okumuş olabilir. Benzer kayıtlı kodlar:</p>
+        <ul>
+          {% for d in r.near %}
+            <li><code>{{ d.code }}</code> — {{ d.user.full_name }}{% if d.user.student_no %} ({{ d.user.student_no }}){% endif %},
+              {{ d.document.title }}, {{ d.created_at | localtime }} ·
+              <a href="/admin/downloads?user_id={{ d.user_id }}">indirmeleri</a></li>
+          {% endfor %}
+        </ul>
+        <p class="muted">Kodu görünür filigranla karşılaştırıp doğrusunu yukarıdan elle sorgulayın.</p>
       {% else %}
         <p><strong>Bu kod kayıtlarda yok.</strong> İndirme {{ retention_days }} günden eski olduğu için
           kaydı silinmiş; ya da kod yanlış yazılmış, deneme amaçlı üretilmiş veya başka bir kuruluma
@@ -75,10 +93,25 @@
       tek başına kanıtlamaz (paylaşılan veya ele geçirilen hesap olabilir).</p>
   {% endif %}
 
+  {% if candidates %}
+    <section class="result">
+      <h3>Filigran satırlarında geçen hesaplar</h3>
+      <p class="muted">Kod bulunamadı, ama filigrana benzeyen satırlarda bu hesapların bilgileri geçiyor.
+        Bu yalnızca bir ipucudur; dosyayı açıp görünür filigranla karşılaştırın.</p>
+      <ul>
+        {% for c in candidates %}
+          <li>{{ c.user.full_name }}{% if c.user.student_no %} ({{ c.user.student_no }}){% endif %}
+            — eşleşen: {{ c.reasons | join(", ") }} ·
+            <a href="/admin/downloads?user_id={{ c.user.id }}">indirmeleri</a></li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   {% if report and not report.codes %}
     {% if not report.has_text %}
-      <p>Dosyada okunabilir metin yok (taranmış veya görüntüye çevrilmiş olabilir). PDF'i açıp
-        görünür filigrandaki adı veya kodu gözle arayın; kodu bulursanız yukarıya yazın.</p>
+      <p>Dosyada okunabilir metin yok{% if report.ocr_available %} ve OCR da bir şey okuyamadı{% endif %}.
+        Dosyayı açıp görünür filigrandaki adı veya kodu gözle arayın; kodu bulursanız yukarıya yazın.</p>
     {% else %}
       {% if report.relevant_lines %}
         <h3>Filigrana benzeyen satırlar</h3>

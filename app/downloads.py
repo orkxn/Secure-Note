@@ -63,9 +63,18 @@ def record_download(
 
 def bulk_download_user_ids(db: Session) -> set[int]:
     """Users who reached the hourly limit at some point during the last FLAG_PERIOD."""
+    since = utcnow() - FLAG_PERIOD
+    # Only users with at least the limit in the whole period can have reached it in an hour;
+    # usually few, so only their records are read.
+    candidates = (
+        select(Download.user_id)
+        .where(Download.created_at > since)
+        .group_by(Download.user_id)
+        .having(func.count() >= DOWNLOAD_LIMIT_PER_HOUR)
+    )
     rows = db.execute(
         select(Download.user_id, Download.created_at)
-        .where(Download.created_at > utcnow() - FLAG_PERIOD)
+        .where(Download.created_at > since, Download.user_id.in_(candidates))
         .order_by(Download.user_id, Download.created_at)
     )
     windows: defaultdict[int, deque] = defaultdict(deque)

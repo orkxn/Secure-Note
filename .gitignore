@@ -8,3 +8,4 @@ storage/
 *.db-journal
 backups/
 tunnel.log
+.coverage

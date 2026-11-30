@@ -3,7 +3,7 @@
 import hashlib
 import secrets
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -17,9 +17,10 @@ from app.converter import (
     checked_extension,
     convert_to_pdf,
 )
-from app.investigate import analyze_pdf
+from app.courses import course_key, fold, normalize_course, search_text
 from app.models import Document, User, utcnow
-from app.watermark import WatermarkError, pdf_page_count, sanitize_pdf, watermark_pdf
+from app.pdfjobs import heavy_pool
+from app.watermark import Person, WatermarkError, prepare_master
 
 # Rules for students. Administrators are trusted and not limited by them.
 USER_EXTENSIONS = (".pdf", ".docx", ".pptx")  # legacy .doc/.ppt cannot be inspected
@@ -50,6 +51,31 @@ def stored_path(relative: str) -> Path:
     return path
 
 
+def set_text_fields(
+    document: Document, *, title: str, course: str, description: str | None
+) -> None:
+    """Set the user-visible texts and the keys derived from them (always together)."""
+    document.title = title
+    document.course = normalize_course(course)
+    document.description = description
+    document.course_key = course_key(document.course)
+    document.search_text = search_text(title, document.course, description)
+
+
+def course_labels(db: Session) -> dict[str, str]:
+    """Course key -> the spelling most published notes use, sorted by that spelling."""
+    rows = db.execute(
+        select(Document.course_key, Document.course, func.count())
+        .where(Document.is_active)
+        .group_by(Document.course_key, Document.course)
+    ).all()
+    best: dict[str, tuple[int, str]] = {}
+    for key, label, count in rows:
+        if key not in best or count > best[key][0]:
+            best[key] = (count, label)
+    return dict(sorted(((k, v[1]) for k, v in best.items()), key=lambda item: fold(item[1])))
+
+
 def _check_user_rules(db: Session, uploader: User, extension: str, digest: str) -> None:
     if extension not in USER_EXTENSIONS:
         raise UploadError(
@@ -78,24 +104,19 @@ def _build_master(data: bytes, extension: str, uploader: User) -> tuple[bytes, i
         if extension in (".docx", ".pptx"):
             check_no_external_content(data)
         converted = data if extension == ".pdf" else convert_to_pdf(data, extension)
-        if analyze_pdf(converted).codes:
-            raise UploadError(
-                "Bu dosya sistemden indirilmiş kişiye özel bir kopya (indirme kodu içeriyor). "
-                "İndirilen dosyalar yeniden yüklenemez."
-            )
-        master = sanitize_pdf(converted)
-        page_count = pdf_page_count(master)
-        # Trial run: a file that cannot be watermarked must be rejected now, not at download.
-        watermark_pdf(master, uploader, generate_code(), datetime.now(UTC))
+        prepared = heavy_pool.run(prepare_master, converted, Person.of(uploader), generate_code())
     except ConversionError as exc:
         raise UploadError(str(exc)) from exc
     except WatermarkError as exc:
         raise UploadError("PDF işlenemiyor. Bozuk, parolalı veya boş olabilir.") from exc
-    except UploadError:
-        raise
     except Exception as exc:  # damaged files can fail deep inside the PDF library
         raise UploadError("Dosya işlenemedi. Bozuk olabilir.") from exc
-    return master, page_count
+    if prepared.contains_codes:
+        raise UploadError(
+            "Bu dosya sistemden indirilmiş kişiye özel bir kopya (indirme kodu içeriyor). "
+            "İndirilen dosyalar yeniden yüklenemez."
+        )
+    return prepared.master, prepared.page_count
 
 
 def add_document(
@@ -143,9 +164,6 @@ def add_document(
             if not uploader.is_admin:
                 _check_user_rules(db, uploader, extension, digest)
             document = Document(
-                title=title,
-                course=course,
-                description=description,
                 original_filename=name,
                 original_path=original_path,
                 master_pdf_path=master_path,
@@ -154,6 +172,7 @@ def add_document(
                 uploaded_by=uploader.id,
                 show_uploader=show_uploader,
             )
+            set_text_fields(document, title=title, course=course, description=description)
             db.add(document)
             db.commit()
     except Exception:

@@ -63,16 +63,21 @@ Download
 
 Filigranlama tek bir modülde (`app/watermark.py`) olsun. Saf bir fonksiyon olsun: `watermark_pdf(master_pdf_bytes, user, download_code, timestamp) -> bytes`. Web katmanından bağımsız olarak test edilebilsin.
 
-1. **Görünür çapraz filigran:** Her sayfanın ortasına, ~45 derece eğik, yarı saydam (%10–15 opaklık), gri renkte: `Ad Soyad · Öğrenci No · Tarih`. Büyük sayfalarda 2–3 kez tekrarla ki kırpılması zor olsun.
+1. **Görünür çapraz filigran:** Her sayfanın ortasına, ~45 derece eğik, yarı saydam (%10–15 opaklık), gri renkte: `Ad Soyad · Öğrenci No · Tarih · İndirme kodu`. Büyük sayfalarda 2–3 kez tekrarla ki kırpılması zor olsun. Kod burada da olduğu için bir fotoğraf bile kayda götürür.
 2. **Görünür alt bilgi:** Her sayfanın alt kenarında küçük puntoyla: `Bu dosya {ad soyad} için kişiye özel üretilmiştir. Paylaşılması yasaktır. {indirme kodu}`
 3. **Gizli metin izi:** İndirme kodunu her sayfada birkaç farklı konuma çok küçük puntoyla (≈1pt), beyaz renkte yaz. Metin seçilip kopyalandığında ve PDF metni çıkarıldığında okunabilsin.
 4. **Metadata izi:** Kodu PDF metadata'sına (`keywords`/`subject`) ve XMP metadata'ya yaz.
+
+Yerleşim: 1–3 her sayfa için **ayrı** bir bindirme (Form XObject) olarak eklenir; tek bir ortak nesne olsaydı onu boşaltmak tüm sayfaları temizlerdi. Gizli kodun iki kopyası daha sayfanın kendi içerik akışına yazılır ve akış tek parçaya birleştirilir; gizli kopyaların konumu her sayfada koddan türetilen küçük bir kaymayla değişir. Sayfalar ortak `/Resources` sözlüğü paylaşıyorsa önce her sayfaya kendi kopyası verilir (aksi halde süre sayfa sayısının karesiyle artar).
+
+PDF işleri (filigran, yükleme işleme, soruşturma) `app/pdfjobs.py` ile ayrı süreçlerde çalışır: MuPDF thread-safe değil, tek süreçte tek kilit hepsini sıraya sokar. İndirmelerin kendi havuzu vardır; uzun bir soruşturma indirmeyi bekletmez.
 
 Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/satır aralığı kodlama vb.) v1 kapsamında **değil**. Kodu ileride eklenebilecek şekilde düzenle.
 
 ## 8. Dönüştürme (Word/PowerPoint → PDF)
 
 - Yükleme anında bir kez yapılır, sonuç `master_pdf_path`'e kaydedilir.
+- Docker'da LibreOffice ayrı `converter` konteynerinde çalışır (`app/converter_worker.py`): ağ yok, veritabanı ve `SECRET_KEY` yok; web uygulamasıyla yalnızca ortak bir kuyruk klasörü (`/spool`) paylaşır. `CONVERTER_SPOOL_DIR` boşsa dönüştürme web sürecinde yapılır (geliştirme).
 - LibreOffice'i subprocess ile, **zaman aşımı** ile (örn. 60 sn) ve geçici bir dizinde çalıştır. Her dönüşüm için ayrı bir `-env:UserInstallation` profil dizini kullan (eşzamanlı çalışmada kilitlenmeyi önler).
 - Dönüşüm başarısız olursa dokümanı kaydetme, admin'e anlaşılır bir hata göster.
 - Kabul edilen uzantılar: `.pdf .docx .doc .pptx .ppt`. Uzantıya ek olarak dosya içeriğinin (magic bytes) da kontrolünü yap. Maksimum boyut yapılandırmadan okunsun (varsayılan 50 MB).
@@ -85,19 +90,24 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - `GET /kvkk`: Aydınlatma metni. Burada dosyaların kişiye özel işaretlendiği ve indirmelerin loglandığı **açıkça** yazmalı.
 
 **Kullanıcı** (sadece `active` kullanıcılar)
-- `GET /`: Doküman listesi (derse göre gruplu, arama)
+- `GET /`: Doküman listesi (derse göre gruplu, arama, ders süzgeci, sayfalama). Ders kodları `app/courses.py` ile tek yazıma çevrilir (`ceng383` → `CENG 383`) ve koda göre gruplanır (`course_key`); arama, saklanan katlanmış metinde (`search_text`) SQL ile yapılır.
 - `GET /documents/{id}/download`: Kod üret → Download kaydı oluştur → filigranla → `Content-Disposition: attachment` ile stream et
-- `GET/POST /account`: Profil ve parola değiştirme
+- `GET/POST /account`: Profil ve parola değiştirme, iki adımlı doğrulama (`/account/2fa`), hesabı kapatma (`/account/close`)
+- `GET/POST /login/2fa`: Parolası doğru girilen ve 2FA'sı açık kullanıcıdan kod istenir
+- `GET/POST /reset/{token}`: Yöneticinin ürettiği tek kullanımlık bağlantıyla yeni parola
 - `GET/POST /upload`: Not yükle (admin de bunu kullanır). Not hemen yayınlanır.
 - `GET /my-notes`: Kendi yüklediği notlar ve yayın durumları
+- `GET/POST /documents/{id}/edit`: Not bilgilerini düzenleme (yükleyen veya admin; dosya değiştirilemez)
+- `POST /documents/{id}/withdraw`, `/republish`: Yükleyen notunu kaldırır / yeniden yayınlar (admin kaldırdıysa yeniden yayınlayamaz)
 
 **Admin**
-- `GET /admin/users`: Kullanıcı listesi, onayla/engelle
+- `GET /admin/users`: Kullanıcı listesi (arama, sayfalama), onayla/engelle, parola sıfırlama bağlantısı, 2FA kaldırma, hesap kapatma
+- `GET /admin/audit`: Denetim kaydı (yönetici işlemleri, soruşturmalar, hesap güvenliği olayları)
 - `GET /admin/documents`: Listele, pasife al / yayına al (yükleyen her zaman görünür)
 - `GET /admin/downloads`: İndirme logları (kullanıcıya/dokümana göre filtre)
 - `GET/POST /admin/investigate`: Sızıntı soruşturması:
   - (a) Kodu elle gir → kim, ne zaman, hangi dosya
-  - (b) Sızan PDF'i yükle → metadata ve tüm sayfa metninden `DL-XXXXX-XXXXX` desenini düzenli ifadeyle ara → bulunan kod(lar)ı eşleştir ve sonucu göster. Kod bulunamazsa görünür filigrandaki adı aramak için çıkarılan metnin ilgili kısmını da göster.
+  - (b) Sızan PDF'i, ekran görüntüsünü veya fotoğrafı yükle → metadata ve tüm sayfa metninden `DL-XXXXX-XXXXX` desenini düzenli ifadeyle ara → bulunan kod(lar)ı eşleştir ve sonucu göster. Metni olmayan sayfalar ve görseller OCR ile okunur (düz ve ±45° döndürülmüş, kontrastı artırılmış). OCR'ın okuduğu kod kayıtlarda yoksa en fazla 2 karakter farklı kayıtlı kodlar önerilir. Kod bulunamazsa filigran satırlarında adı veya öğrenci numarası geçen hesaplar önerilir ve çıkarılan metnin ilgili kısmı gösterilir.
 
 ### Kullanıcı yüklemeleri
 
@@ -116,7 +126,9 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - Path traversal'a karşı kullanıcıdan gelen dosya adı asla dosya yolu olarak kullanılmaz.
 - Her endpoint'te rol ve `status == active` kontrolü (bunu dependency olarak yaz, her yerde tekrarlama).
 - Hata mesajları iç bilgi sızdırmasın. Login hatası "e-posta veya parola hatalı" şeklinde genel olsun.
-- İndirme kayıtları 60 gün (yaklaşık 2 ay) saklanır, sonra otomatik silinir; süresi dolan oturumlar da silinir. Kullanıcı hesapları silinmez.
+- İndirme kayıtları 60 gün (yaklaşık 2 ay) saklanır, sonra otomatik silinir; süresi dolan oturumlar da silinir. Denetim kayıtları 365 gün saklanır. Açık hesaplar silinmez; kapatılan hesabın giriş bilgileri hemen silinir, satırı ise ona bağlı indirme kaydı kalmayınca silinir.
+- Yöneticiler için iki adımlı doğrulama (TOTP) zorunludur (`ADMIN_2FA_REQUIRED`).
+- Yönetici işlemleri ve soruşturma sorguları denetim kaydına yazılır.
 - İndirme bağlantıları başka sitelerden açılamaz.
 - Proje AGPL-3.0 ile lisanslanır; arayüzde kaynak koduna bağlantı bulunur.
 - Güvenlik başlıkları: `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`.
@@ -132,18 +144,27 @@ app/
   models.py
   security.py        # hash, session, csrf, rate limit, yetki dependency'leri
   watermark.py       # saf filigran fonksiyonları
-  converter.py       # LibreOffice dönüştürme
+  converter.py       # LibreOffice dönüştürme (yerel veya kuyruk klasörü üzerinden)
+  converter_worker.py # ayrı dönüştürücü konteynerin döngüsü
   codes.py           # indirme kodu üretimi ve regex
-  investigate.py     # PDF'ten kod çıkarma
+  courses.py         # ders adı normalleştirme ve gruplama anahtarı
+  investigate.py     # PDF/görselden kod çıkarma, OCR
+  pdfjobs.py         # PDF işleri için işçi süreç havuzları
+  accounts.py        # parola sıfırlama, hesap kapatma
+  audit.py           # denetim kaydı
+  totp.py            # iki adımlı doğrulama kodları
   routers/
     auth.py
+    account.py
     documents.py
+    uploads.py
     admin.py
   templates/
   static/
   cli.py
 migrations/
 storage/             # .gitignore'da; originals/ ve masters/
+scripts/             # update.sh, backup.sh
 tests/
 Dockerfile
 docker-compose.yml

@@ -9,6 +9,8 @@
   <h2>Dosyalar kişiye özel işaretlenir</h2>
   <p><strong>Bu siteden indirdiğiniz her dosya size özel üretilir.</strong> Dosyanın içine
      adınız soyadınız, öğrenci numaranız, indirme tarihi ve her indirmeye özel bir kod işlenir.
+     Sızan bir ekran görüntüsü veya fotoğraf incelenirken bu bilgiler görüntüden otomatik
+     okunabilir (OCR).
      Bu izlerin bir kısmı sayfada görünür, bir kısmı görünmez (gizli metin ve dosya üst verisi).
      Dosya izinsiz paylaşılırsa bu izlerle indiren kişi tespit edilebilir.</p>
 
@@ -21,7 +23,8 @@
     <li>Kimlik ve iletişim: ad soyad, e-posta, öğrenci numarası</li>
     <li>Paylaştığınız içerik: yüklediğiniz notlar ve bunlara ait bilgiler</li>
     <li>İşlem güvenliği: parolanın geri döndürülemez özeti (parolanız düz metin saklanmaz),
-        giriş zamanı, oturum bilgisi, indirme kayıtları</li>
+        açtıysanız iki adımlı doğrulama anahtarı, giriş zamanı, oturum bilgisi, indirme kayıtları,
+        güvenlik kayıtları</li>
   </ul>
 
   <h2>Yüklediğiniz notlar</h2>
@@ -47,7 +50,14 @@
     <li><strong>İndirme kayıtları</strong> (indirme kodu, hesap, doküman, tarih, IP adresi, tarayıcı
         bilgisi) {{ retention_days }} gün saklanır, ardından otomatik olarak silinir. Alınmış
         yedeklerdeki kopyalar da aynı süre içinde imha edilir.</li>
-    <li><strong>Hesap bilgileri</strong>, hesabınız açık kaldığı sürece saklanır.</li>
+    <li><strong>Güvenlik kayıtları</strong> (yönetici işlemleri, sızıntı soruşturması sorguları,
+        çok sayıda hatalı giriş, parola ve iki adımlı doğrulama değişiklikleri; tarih ve IP adresiyle)
+        {{ audit_retention_days }} gün saklanır, ardından otomatik olarak silinir.</li>
+    <li><strong>Hesap bilgileri</strong>, hesabınız açık kaldığı sürece saklanır. Hesabınızı
+        "Hesabım" sayfasından kendiniz kapatabilir veya yöneticiden kapatılmasını isteyebilirsiniz.
+        Kapatıldığında e-posta adresiniz, parolanızın özeti ve iki adımlı doğrulama anahtarınız
+        hemen silinir; adınız ve öğrenci numaranız yalnızca indirme kayıtlarınız durduğu sürece
+        (en fazla {{ retention_days }} gün) saklanır, sonra hesabınız tamamen silinir.</li>
   </ul>
   <p>İndirdiğiniz dosyaya işlenen bilgiler dosyanın içinde kalır; kayıtların silinmesi
      dosyadaki ad ve numarayı kaldırmaz.</p>

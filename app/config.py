@@ -43,6 +43,24 @@ class Settings(BaseSettings):
     # Download records older than this are deleted automatically (about two months).
     retention_days: int = Field(default=60, gt=0)
 
+    # Audit log entries (admin actions, investigations, account security) are kept this long.
+    audit_retention_days: int = Field(default=365, gt=0)
+
+    # Admins must set up two-factor authentication before they can open admin pages.
+    admin_2fa_required: bool = True
+
+    # Worker processes for PDF work. Downloads use their own pool, so a long investigation or
+    # upload never makes them wait. 0 runs the work in the web process (tests, development).
+    pdf_workers: int = Field(default=2, ge=0)
+    pdf_heavy_workers: int = Field(default=1, ge=0)
+
+    # Tesseract languages for reading screenshots and scans in the leak investigation.
+    ocr_languages: str = "tur+eng"
+
+    # Shared folder of the separate converter container (docker-compose.yml). When set,
+    # Word/PowerPoint files are converted there instead of in the web container.
+    converter_spool_dir: Path | None = None
+
     # AGPL-3.0 section 13: users of the site must be offered the source of the running version.
     source_code_url: str = "https://github.com/orkxn/Secure-Note"
 

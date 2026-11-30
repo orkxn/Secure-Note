@@ -5,13 +5,26 @@ must be bounded before the body is read.
 """
 
 from starlette.exceptions import HTTPException
+from starlette.requests import cookie_parser
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
+from app.security import SESSION_COOKIE, unsign
 
 MAX_FORM_BYTES = 64 * 1024
 UPLOAD_PATHS = {"/upload", "/admin/investigate"}
 _UPLOAD_OVERHEAD = 256 * 1024  # multipart framing and the other form fields
+
+
+def _has_signed_session(headers: dict[bytes, bytes]) -> bool:
+    """True if the request carries a session cookie that this server signed.
+
+    Only a logged-in visitor can have one, so anonymous requests cannot make the server
+    receive (and parse) uploads of up to MAX_UPLOAD_MB. Whether the session is still valid
+    is checked later, as for every request.
+    """
+    cookies = cookie_parser(headers.get(b"cookie", b"").decode("latin-1"))
+    return unsign("session", cookies.get(SESSION_COOKIE)) is not None
 
 
 class BodySizeLimitMiddleware:
@@ -23,10 +36,11 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        headers = dict(scope["headers"])
         limit = MAX_FORM_BYTES
-        if scope["path"] in UPLOAD_PATHS:
+        if scope["path"] in UPLOAD_PATHS and _has_signed_session(headers):
             limit = get_settings().max_upload_bytes + _UPLOAD_OVERHEAD
-        declared = dict(scope["headers"]).get(b"content-length", b"")
+        declared = headers.get(b"content-length", b"")
         too_large = declared.isdigit() and int(declared) > limit
         received = 0
 

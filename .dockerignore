@@ -7,3 +7,6 @@ __pycache__
 storage
 tests
 backups
+.github
+.coverage
+graphify-out

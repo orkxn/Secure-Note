@@ -1,4 +1,6 @@
-FROM python:3.12-slim
+# Pinned by digest so every build uses the same base image; Dependabot proposes updates
+# (.github/dependabot.yml).
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -7,12 +9,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # LibreOffice (Writer + Impress only, not the full suite) for DOCX/PPTX -> PDF conversion.
 # Liberation/DejaVu fonts: metric-compatible with common MS fonts and cover Turkish characters.
+# Tesseract with Turkish and English: reads screenshots and scans in the leak investigation.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libreoffice-writer-nogui \
         libreoffice-impress-nogui \
         fonts-liberation \
         fonts-dejavu-core \
+        tesseract-ocr \
+        tesseract-ocr-tur \
+        tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -22,11 +28,11 @@ RUN pip install -r requirements.txt
 
 COPY . .
 
-# Run as an unprivileged user. /app/storage is created here so a fresh named
-# volume mounted on it inherits this ownership.
+# Run as an unprivileged user. /app/storage and /spool are created here so fresh named
+# volumes mounted on them inherit this ownership.
 RUN useradd --create-home --uid 1000 appuser \
-    && mkdir -p /app/storage \
-    && chown -R appuser:appuser /app/storage
+    && mkdir -p /app/storage /spool \
+    && chown -R appuser:appuser /app/storage /spool
 USER appuser
 
 EXPOSE 8000

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}İki adımlı doğrulama · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>İki adımlı doğrulama</h1>
+  {% if required %}
+    <p class="notice">Yönetim sayfaları için iki adımlı doğrulama zorunludur. Devam etmek için kurun.</p>
+  {% endif %}
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  {% if current_user.has_2fa %}
+    <p class="success">İki adımlı doğrulama açık.</p>
+    <p><a href="/account">Hesabım</a></p>
+  {% else %}
+    <form method="post" action="/account/2fa/enable" class="card">
+      {% include "_csrf.html" %}
+      <p>1. Telefonunuzdaki kimlik doğrulama uygulamasıyla (ör. Google Authenticator, Microsoft
+        Authenticator, Aegis, 2FAS) bu kodu tarayın.</p>
+      <div class="qr">{{ qr }}</div>
+      <p class="hint">Tarayamıyorsanız anahtarı elle girin:<br><code>{{ secret }}</code></p>
+      <label>2. Uygulamanın gösterdiği 6 haneli kod
+        <input name="code" required inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code">
+      </label>
+      <button type="submit">Doğrula ve aç</button>
+    </form>
+  {% endif %}
+{% endblock %}
