@@ -1,7 +1,8 @@
 """Deletes records whose retention period is over (stated in the privacy notice, /kvkk).
 
 Deleted: download records, expired sessions and reset links, old notification records,
-old audit entries, and closed accounts that no download record refers to any more. Open
+old audit entries, closed accounts that no download record refers to any more, and
+registrations whose e-mail address was never confirmed (after 7 days). Open
 accounts and documents stay. After a download record is gone, its code can no longer be
 traced to anyone.
 """
@@ -14,7 +15,7 @@ from datetime import timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app.accounts import purge_closed_accounts
+from app.accounts import purge_closed_accounts, purge_unverified_registrations
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AuditEvent, Download, Notification, PasswordReset, UserSession, utcnow
@@ -47,6 +48,7 @@ def purge_expired(db: Session) -> PurgeResult:
     ).rowcount
     # After the download records: those were what kept closed accounts.
     closed_accounts = purge_closed_accounts(db)
+    closed_accounts += purge_unverified_registrations(db)
     db.commit()
     return PurgeResult(downloads, sessions, audit_events, closed_accounts)
 

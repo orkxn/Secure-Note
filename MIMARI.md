@@ -94,7 +94,7 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 ## 9. Sayfalar ve endpoint'ler
 
 **Genel**
-- `GET/POST /register`: Kayıt formu. KVKK aydınlatma metni ve onay kutusu zorunlu. Kayıt sonrası durum `pending` olur.
+- `GET/POST /register`: Kayıt formu. KVKK aydınlatma metni ve onay kutusu zorunlu. Kayıt sonrası durum `pending` olur. E-posta ayarlıysa yanıttan sonra doğrulama bağlantısı gönderilir (zaten kayıtlı adres için gönderilmez); adres doğrulanmadan admin onaylayamaz (`needs_email_verification`). Parolası doğru ama adresi doğrulanmamış başvuran giriş yapmayı denerse bağlantı yeniden gönderilir (saatte 3). 7 günde doğrulanmayan başvurular saklama süresi işinde silinir.
 - `GET/POST /login`, `POST /logout`
 - `GET /kvkk`: Aydınlatma metni. Burada dosyaların kişiye özel işaretlendiği ve indirmelerin loglandığı **açıkça** yazmalı.
 
@@ -103,7 +103,8 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - `GET /documents/{id}/download`: Kod üret → Download kaydı oluştur → filigranla → `Content-Disposition: attachment` ile stream et
 - `GET/POST /account`: Profil ve parola değiştirme, iki adımlı doğrulama (`/account/2fa`), hesabı kapatma (`/account/close`)
 - `GET/POST /login/2fa`: Parolası doğru girilen ve 2FA'sı açık kullanıcıdan kod istenir
-- `GET/POST /reset/{token}`: Yöneticinin ürettiği tek kullanımlık bağlantıyla yeni parola
+- `GET/POST /forgot-password`: "Şifremi unuttum". E-posta ayarlıysa aktif hesaba 1 saat geçerli sıfırlama bağlantısı gönderir; kayıtlı olmayan, onay bekleyen, engelli veya kapalı hesaplar için yanıt aynıdır. Hesap başına saatte 3, IP başına saatte 10 istek. Bağlantı `PUBLIC_BASE_URL` ile kurulur (Host başlığıyla değil), e-posta yanıttan sonra gönderilir.
+- `GET/POST /reset/{token}`: Yöneticinin ürettiği (24 saat) veya e-postayla gelen (1 saat) tek kullanımlık bağlantıyla yeni parola
 - `GET/POST /account/courses`: Ders takibi (not olan dersler + elle yazılan ders, en fazla 30). `POST /account/verify-email` doğrulama e-postası gönderir (saatte 3), `GET /verify-email/{token}` adresi doğrular (48 saat geçerli, adres değişince geçersiz).
 - `GET/POST /unsubscribe/{token}`: E-postadaki bağlantı; tüm takipleri siler. POST, e-posta programlarının tek tık isteği (RFC 8058) için CSRF'ten muaftır; imzalı token yetkiyi kanıtlar.
 - `GET/POST /upload`: Not yükle (admin de bunu kullanır). Not hemen yayınlanır.
@@ -126,6 +127,7 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - Web sürecindeki döngü dakikada bir çalışır: en eski bekleyen satırı `NOTIFY_DELAY_MINUTES`'tan eski olan her kullanıcıya bütün bekleyen notları tek e-postada gönderir. Gönderim anında not kaldırılmışsa, ders bırakılmışsa veya hesap pasifse satır silinir.
 - E-posta SMTP relay ile gider (`app/mailer.py`); başarısız gönderim 5 kez denenir. Her e-postada `List-Unsubscribe` ve `List-Unsubscribe-Post` başlıkları vardır.
 - `SMTP_HOST`, `MAIL_FROM` ve `PUBLIC_BASE_URL` dolu değilse kuyruğa hiçbir şey eklenmez.
+- Günlük sınır (`MAIL_DAILY_LIMIT`, Türkiye saatine göre gün): sayaç `storage/mail-usage.json` dosyasında tutulur, yeniden başlatmada sıfırlanmaz. Bildirimler (`bulk=True`) sınırın %80'inde durur ve satırlar deneme sayılmadan ertesi güne kalır; parola sıfırlama ve adres doğrulama sınırın tamamını kullanabilir. Relay'in kabul etmediği mail sayılmaz.
 
 ### Kullanıcı yüklemeleri
 

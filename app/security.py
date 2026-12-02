@@ -206,8 +206,12 @@ def load_session(request: Request, db: Session = Depends(get_db)) -> None:
         user = session.user
         if user.is_admin and user.is_active:
             # Shown next to "Kullanıcılar" in the admin menu.
+            # Accounts still confirming their e-mail address cannot be approved yet.
+            waiting = [User.status == UserStatus.PENDING]
+            if get_settings().mail_enabled:
+                waiting.append(User.email_verified_at.is_not(None))
             request.state.pending_users = db.scalar(
-                select(func.count()).select_from(User).where(User.status == UserStatus.PENDING)
+                select(func.count()).select_from(User).where(*waiting)
             )
         request.state.csrf_token = _mac("csrf", token)
         return
@@ -392,6 +396,9 @@ upload_limiter = RateLimiter(limit=20, window_seconds=60 * 60)
 totp_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
 # Confirmation e-mails: each one costs relay quota and lands in someone's inbox.
 verify_mail_limiter = RateLimiter(limit=3, window_seconds=60 * 60)
+# "Şifremi unuttum": a few mails per address, and a wider cap per IP against address scanning.
+reset_mail_limiter = RateLimiter(limit=3, window_seconds=60 * 60)
+reset_mail_ip_limiter = RateLimiter(limit=10, window_seconds=60 * 60)
 
 
 # --- Second login step (2FA) --------------------------------------------------

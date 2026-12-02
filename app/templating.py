@@ -49,4 +49,6 @@ templates.env.globals["static_url"] = static_url
 templates.env.globals["max_upload_mb"] = get_settings().max_upload_mb
 templates.env.globals["retention_days"] = get_settings().retention_days
 templates.env.globals["audit_retention_days"] = get_settings().audit_retention_days
+# A function, not a value: tests switch e-mail on after this module is imported.
+templates.env.globals["mail_enabled"] = lambda: get_settings().mail_enabled
 templates.env.globals["source_code_url"] = get_settings().source_code_url

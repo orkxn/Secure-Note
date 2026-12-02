@@ -20,6 +20,8 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
+import app.mailer as mailer  # noqa: E402
+from app.config import get_settings  # noqa: E402
 from app.db import Base, build_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User, UserRole, UserStatus  # noqa: E402
@@ -29,7 +31,11 @@ from app.security import (  # noqa: E402
     login_limiter,
     password_check_limiter,
     register_ip_limiter,
+    reset_mail_ip_limiter,
+    reset_mail_limiter,
+    totp_limiter,
     upload_limiter,
+    verify_mail_limiter,
 )
 
 PASSWORD = "uzun-bir-parola"
@@ -60,7 +66,8 @@ def client(db):
     app.dependency_overrides[get_db] = _get_db
     limiters = (
         login_limiter, login_ip_limiter, register_ip_limiter, password_check_limiter,
-        upload_limiter,
+        upload_limiter, verify_mail_limiter, reset_mail_limiter, reset_mail_ip_limiter,
+        totp_limiter,
     )
     for limiter in limiters:
         limiter.clear()
@@ -81,3 +88,20 @@ def make_user(db):
         return user
 
     return _make
+
+
+MAIL_BASE_URL = "https://notlar.example.com"
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Mail is configured; messages are collected here instead of being sent."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "mail_from", "notify@example.com")
+    monkeypatch.setattr(settings, "public_base_url", MAIL_BASE_URL)
+    monkeypatch.setattr(settings, "notify_delay_minutes", 10)
+    monkeypatch.setattr(settings, "mail_daily_limit", 0)  # tests of the limit set their own
+    sent = []
+    monkeypatch.setattr(mailer, "deliver", sent.append)
+    return sent

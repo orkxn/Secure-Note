@@ -22,7 +22,9 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
 ## Features
 
 - **Registration with admin approval.** Students register, an administrator approves or blocks them.
-  Blocking also ends all open sessions.
+  Blocking also ends all open sessions. With e-mail set up, applicants first confirm their address with a
+  link (48 hours; sent again when they try to log in); only then can an administrator approve them.
+  Applications not confirmed within 7 days are deleted.
 - **Note sharing.** Approved students upload notes too (PDF, DOCX, PPTX; 10 per day). Notes are published at once, administrators can deactivate them, and the uploader decides whether their name is shown. Uploaders edit the texts of their notes and take them down or republish them themselves.
 - **One course, one group.** Course codes are saved in one spelling ("ceng383", "CENG-383" → `CENG 383`) and grouped by code, so "CENG 383 Data Structures" and "CENG383" are the same course. The note list is searched and paged in the database and can be filtered by course.
 - **Document management.** Upload PDF, Word (`.docx`, `.doc`) and PowerPoint (`.pptx`, `.ppt`) files.
@@ -50,8 +52,10 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
   notes yet) and get one e-mail when notes are published in them. Notes are collected for 10 minutes, so
   several uploads arrive in one message. Mail goes only to addresses confirmed by a link, through an SMTP
   relay; every mail has a one-click unsubscribe link. See [E-mail notifications](#e-mail-notifications).
-- **Password reset without e-mail.** An administrator creates a one-time link (valid 24 hours) and hands it
-  to the user. `python -m app.cli reset-password` covers the last administrator.
+- **Password reset.** With e-mail set up, "Şifremi unuttum" on the login page mails a one-time link
+  (valid 1 hour) to active accounts; the answer is the same for unknown addresses. Without e-mail, or for
+  users who cannot read theirs, an administrator creates a one-time link (valid 24 hours) and hands it to
+  the user. `python -m app.cli reset-password` covers the last administrator.
 - **Two-factor authentication (TOTP).** Optional for students, required for administrators
   (`ADMIN_2FA_REQUIRED`).
 - **Privacy notice (KVKK) and source link.** The notice states what is marked and logged. Every page links
@@ -148,6 +152,7 @@ Read from `.env` or environment variables. After a change, run `docker compose u
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Relay login. |
 | `MAIL_FROM` | empty | Sender address, e.g. `notify@example.com`. Its domain must be set up at the relay. |
 | `NOTIFY_DELAY_MINUTES` | `10` | New notes are collected this long before one e-mail goes out. |
+| `MAIL_DAILY_LIMIT` | `250` | E-mails per day (Turkish time). Notifications stop at 80 % and continue the next day; password resets and confirmations use the rest. `0` = no limit. |
 | `SOURCE_CODE_URL` | this repository | Source code link in the footer (AGPL). |
 
 ## Deployment
@@ -382,9 +387,8 @@ The visible name and number on the file remain readable.
 - Someone familiar with PDF tools can still remove the marks with enough effort.
 - Student uploads are not reviewed before publication; administrators must watch for inappropriate or
   copyrighted material.
-- There is no password reset by e-mail: administrators hand out reset links.
-- E-mail addresses are confirmed only by users who turn on course notifications; administrators must
-  still check who they approve.
+- Accounts approved before e-mail was set up may have unconfirmed addresses; reset links and notifications
+  still go there. Such users confirm their address at `/account/courses`.
 - Notification e-mails are sent by the web process, one minute apart at most; with several web
   processes, each would send (the default runs one).
 - Very old browsers send neither `Sec-Fetch-Site` nor `Referer`, so cross-site download links cannot be
@@ -490,7 +494,9 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
 ## Özellikler
 
 - **Kayıt ve yönetici onayı.** Öğrenciler kayıt olur, yönetici onaylar veya engeller. Engelleme açık
-  oturumları da kapatır.
+  oturumları da kapatır. E-posta ayarlıysa başvuran önce adresini bağlantıyla doğrular (48 saat; giriş
+  yapmayı denerse yeniden gönderilir); yönetici ancak bundan sonra onaylayabilir. 7 gün içinde
+  doğrulanmayan başvurular silinir.
 - **Not paylaşımı.** Onaylı öğrenciler de not yükler (PDF, DOCX, PPTX; günde 10). Not hemen yayınlanır, yönetici pasife alabilir, adının görünüp görünmeyeceğine yükleyen karar verir. Yükleyen, notunun bilgilerini düzenleyebilir, notu kendisi yayından kaldırıp yeniden yayınlayabilir.
 - **Bir ders, bir grup.** Ders kodları tek yazımla kaydedilir ("ceng383", "CENG-383" → `CENG 383`) ve koda göre gruplanır; "CENG 383 Veri Yapıları" ile "CENG383" aynı derstir. Not listesi veritabanında aranır, sayfalanır ve derse göre süzülebilir.
 - **Doküman yönetimi.** PDF, Word (`.docx`, `.doc`) ve PowerPoint (`.pptx`, `.ppt`) yüklenebilir. Ofis
@@ -518,8 +524,10 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
   gelen yüklemeler tek e-postada gider. E-posta yalnızca bağlantıyla doğrulanmış adreslere, bir SMTP relay
   üzerinden gönderilir; her e-postada tek tıkla abonelikten çıkma bağlantısı vardır. Bkz.
   [E-posta bildirimleri](#e-posta-bildirimleri).
-- **E-postasız parola sıfırlama.** Yönetici tek kullanımlık (24 saat geçerli) bir bağlantı üretip kullanıcıya
-  iletir. Son yönetici için `python -m app.cli reset-password` vardır.
+- **Parola sıfırlama.** E-posta ayarlıysa giriş sayfasındaki "Şifremi unuttum" aktif hesaplara tek kullanımlık
+  (1 saat geçerli) bir bağlantı gönderir; kayıtlı olmayan adres için de aynı yanıt verilir. E-posta yoksa veya
+  kullanıcı e-postasına ulaşamıyorsa yönetici tek kullanımlık (24 saat geçerli) bir bağlantı üretip iletir.
+  Son yönetici için `python -m app.cli reset-password` vardır.
 - **İki adımlı doğrulama (TOTP).** Öğrenciler için isteğe bağlı, yöneticiler için zorunlu
   (`ADMIN_2FA_REQUIRED`).
 - **KVKK aydınlatma metni ve kaynak kodu bağlantısı.** Metin, neyin işaretlendiğini ve kaydedildiğini
@@ -617,6 +625,7 @@ otomatik uygulanır.
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | boş | Relay giriş bilgileri. |
 | `MAIL_FROM` | boş | Gönderen adresi, örn. `notify@example.com`. Alan adı relay'de doğrulanmış olmalı. |
 | `NOTIFY_DELAY_MINUTES` | `10` | Yeni notlar tek e-postada gitmeden önce bu kadar dakika toplanır. |
+| `MAIL_DAILY_LIMIT` | `250` | Günlük e-posta sınırı (Türkiye saati). Bildirimler %80'de durur, ertesi gün devam eder; parola sıfırlama ve doğrulama mailleri kalanı kullanır. `0` = sınırsız. |
 | `SOURCE_CODE_URL` | bu deponun adresi | Sayfa altındaki kaynak kodu bağlantısı (AGPL). |
 
 ## Deploy
@@ -850,9 +859,8 @@ görünür ad ve numara ise okunmaya devam eder.
   bulanık veya çok kırpılmış fotoğraflar okunamayabilir.
 - PDF araçlarını bilen biri yeterince uğraşırsa izleri yine de temizleyebilir.
 - Öğrenci yüklemeleri yayından önce incelenmez; uygunsuz veya telifli içeriği yönetici takip etmelidir.
-- E-posta ile parola sıfırlama yoktur; sıfırlama bağlantısını yönetici verir.
-- E-posta adresini yalnızca ders bildirimini açan kullanıcılar doğrular; onay verirken kişiyi yine siz
-  kontrol edin.
+- E-posta ayarlanmadan önce onaylanmış hesapların adresleri doğrulanmamış olabilir; sıfırlama bağlantısı ve
+  bildirimler yine o adrese gider. Bu kullanıcılar adreslerini `/account/courses` sayfasından doğrular.
 - Bildirim e-postalarını web süreci gönderir (en geç dakikada bir). Birden fazla web süreci çalışırsa her biri
   gönderir (varsayılan kurulumda tek süreç vardır).
 - Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderir; bu durumda başka siteden gelen indirme

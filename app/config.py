@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     # New notes are collected this long before an e-mail goes out, so several uploads arrive
     # in one message and a note taken down right away is never announced.
     notify_delay_minutes: int = Field(default=10, ge=0)
+    # E-mails per day (local time), so the relay's daily quota is never exceeded (Brevo's free
+    # plan: 300). Course notifications stop at 80 % of it; the rest is kept for password resets
+    # and address confirmations. 0 means no limit.
+    mail_daily_limit: int = Field(default=250, ge=0)
 
     # AGPL-3.0 section 13: users of the site must be offered the source of the running version.
     source_code_url: str = "https://github.com/orkxn/Secure-Note"

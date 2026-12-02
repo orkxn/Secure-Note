@@ -9,11 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import audit, totp
-from app.accounts import close_account
+from app import audit, mailer, totp
+from app.accounts import close_account, remove_second_factors
 from app.config import get_settings
 from app.db import get_db
 from app.models import User
+from app.notifications import send_verification
 from app.security import (
     MFA_COOKIE,
     PasswordPolicyError,
@@ -27,6 +28,7 @@ from app.security import (
     require_active_user,
     start_session,
     validate_password,
+    verify_mail_limiter,
     verify_password,
 )
 from app.templating import templates
@@ -38,6 +40,7 @@ _MESSAGES = {
     "password": "Parolanız değiştirildi.",
     "2fa_on": "İki adımlı doğrulama açıldı.",
     "2fa_off": "İki adımlı doğrulama kapatıldı.",
+    "email_sent": "E-posta adresiniz güncellendi. Yeni adrese bir doğrulama bağlantısı gönderdik.",
 }
 
 
@@ -87,7 +90,8 @@ def change_email(
     unavailable = "Bu e-posta adresi kullanılamıyor."
     if db.scalar(select(User.id).where(User.email == email, User.id != user.id)) is not None:
         return _page(request, 400, error=unavailable)
-    if email != user.email:
+    changed = email != user.email
+    if changed:
         user.email = email
         user.email_verified_at = None  # notifications wait until the new address is confirmed
     try:
@@ -95,6 +99,13 @@ def change_email(
     except IntegrityError:
         db.rollback()
         return _page(request, 400, error=unavailable)
+    if changed and get_settings().mail_enabled and verify_mail_limiter.hit(user.id):
+        try:
+            send_verification(user)
+        except mailer.MailError:
+            verify_mail_limiter.undo(user.id)  # the "Ders takibi" page offers to send it again
+        else:
+            return RedirectResponse("/account?saved=email_sent", status_code=303)
     return RedirectResponse("/account?saved=email", status_code=303)
 
 
@@ -189,8 +200,7 @@ def disable_two_factor(
         return RedirectResponse("/account/2fa", status_code=303)
     if problem := _check_current_password(user, current_password):
         return _page(request, problem[1], error=problem[0])
-    user.totp_secret = user.totp_pending = None
-    user.totp_last_step = None
+    remove_second_factors(user)
     audit.record(db, request, "account.2fa_disabled", target_user=user)
     db.commit()
     return RedirectResponse("/account?saved=2fa_off", status_code=303)
