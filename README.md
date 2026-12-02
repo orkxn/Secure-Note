@@ -15,7 +15,7 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
 
 **Contents:** [Features](#features) · [Tech stack](#tech-stack) · [Quick start](#quick-start-docker) ·
 [Usage](#usage) · [Configuration](#configuration) · [Deployment](#deployment) ·
-[Backup and restore](#backup-and-restore) · [Data retention](#data-retention) · [Security](#security) ·
+[E-mail](#e-mail-notifications) · [Backup and restore](#backup-and-restore) · [Data retention](#data-retention) · [Security](#security) ·
 [Limitations](#limitations) · [Development](#development) · [Troubleshooting](#troubleshooting) ·
 [Production checklist](#production-checklist) · [License](#license)
 
@@ -46,6 +46,10 @@ photographed or re-shared (see [Limitations](#limitations)). Architecture and ru
   after 365 days, closed accounts once no download record refers to them (all configurable).
 - **Account self-service.** Users change their e-mail and password, set up two-factor authentication and
   close their account. Name and student number are read-only because they appear in the watermark.
+- **Course notifications by e-mail.** Users follow courses at `/account/courses` (also courses without
+  notes yet) and get one e-mail when notes are published in them. Notes are collected for 10 minutes, so
+  several uploads arrive in one message. Mail goes only to addresses confirmed by a link, through an SMTP
+  relay; every mail has a one-click unsubscribe link. See [E-mail notifications](#e-mail-notifications).
 - **Password reset without e-mail.** An administrator creates a one-time link (valid 24 hours) and hands it
   to the user. `python -m app.cli reset-password` covers the last administrator.
 - **Two-factor authentication (TOTP).** Optional for students, required for administrators
@@ -138,6 +142,12 @@ Read from `.env` or environment variables. After a change, run `docker compose u
 | `OCR_LANGUAGES` | `tur+eng` | Tesseract languages for the leak investigation. |
 | `CONVERTER_SPOOL_DIR` | empty | Shared folder of the converter container. Set by Compose; empty converts in the web process. |
 | `BACKUP_AGE_RECIPIENT` | empty | Public `age` key with which `scripts/backup.sh` encrypts backups. |
+| `PUBLIC_BASE_URL` | empty | Address of the site, e.g. `https://notlar.example.com`. Links in e-mails point here. |
+| `SMTP_HOST` / `SMTP_PORT` | empty / `587` | SMTP relay. E-mail is off until `SMTP_HOST`, `MAIL_FROM` and `PUBLIC_BASE_URL` are set. |
+| `SMTP_SECURITY` | `starttls` | `starttls` (port 587), `ssl` (port 465) or `none` (local test server only). |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Relay login. |
+| `MAIL_FROM` | empty | Sender address, e.g. `notify@example.com`. Its domain must be set up at the relay. |
+| `NOTIFY_DELAY_MINUTES` | `10` | New notes are collected this long before one e-mail goes out. |
 | `SOURCE_CODE_URL` | this repository | Source code link in the footer (AGPL). |
 
 ## Deployment
@@ -207,6 +217,71 @@ CLIENT_IP_HEADER=CF-Connecting-IP
   and all users share one limit.
 - Cloudflare terminates HTTPS, so passwords and file downloads pass through its servers in clear text.
   Reflect this in your privacy notice.
+
+## E-mail notifications
+
+The application hands e-mail to an **SMTP relay** (Brevo, Resend, Amazon SES, Mailgun, a university mail
+server...), which delivers it. Running your own mail server (Postfix, Stalwart) on a home connection does
+not work: home IP addresses are on block lists and providers close port 25. A relay also signs mail for
+your domain, so it does not land in spam. Example with Brevo (free plan: 300 e-mails per day) and a
+domain whose DNS is at Cloudflare:
+
+1. Create a Brevo account. Under **Senders, domains & dedicated IPs → Domains**, add your domain (for
+   `notify@example.com`: `example.com`).
+2. Brevo shows several DNS records (a verification code, DKIM, DMARC). Add each in the Cloudflare
+   dashboard under **DNS → Records**. Set CNAME records to **DNS only** (grey cloud), not proxied:
+   proxied records break DKIM. Then click **Verify** in Brevo.
+3. If the domain has no DMARC record yet, add one (TXT, name `_dmarc`):
+   `v=DMARC1; p=none; rua=mailto:<an address you read>`. After a few weeks without problems, change
+   `p=none` to `p=quarantine`.
+4. Under **SMTP & API → SMTP**, create an SMTP key. Add to `.env`:
+   ```
+   PUBLIC_BASE_URL=https://notlar.example.com
+   SMTP_HOST=smtp-relay.brevo.com
+   SMTP_PORT=587
+   SMTP_USERNAME=<the SMTP login Brevo shows>
+   SMTP_PASSWORD=<the SMTP key>
+   MAIL_FROM=notify@example.com
+   ```
+5. Apply and send a test message:
+   ```bash
+   docker compose up -d
+   docker compose exec web python -m app.cli send-test-mail --to you@example.com
+   ```
+   In Gmail, **Show original** should report `SPF: PASS`, `DKIM: PASS` and `DMARC: PASS`.
+
+Other relays work the same way: their host, port and login go into `SMTP_*`, their DNS records into
+Cloudflare.
+
+**Own mail server (e.g. Stalwart on a VPS).** Create a mailbox for the sender (`notify@example.com`) and
+log in with it:
+
+```
+SMTP_HOST=mail.example.com
+SMTP_PORT=465
+SMTP_SECURITY=ssl
+SMTP_USERNAME=notify@example.com
+SMTP_PASSWORD=<the mailbox password>
+MAIL_FROM=notify@example.com
+```
+
+For the server to deliver to Gmail and others itself, it needs: outgoing port 25 open (many cloud providers
+block it until asked), a reverse DNS (PTR) record for its IP set to its host name (set at the provider, not
+in Cloudflare), its DKIM key published in DNS, and the domain's SPF record listing it (e.g.
+`v=spf1 mx ~all`). Without these, mail is refused or lands in spam. Alternatively, let the server pass
+outgoing mail to a relay (Stalwart: a "relay host" route), which then signs it.
+
+Notes:
+
+- `PUBLIC_BASE_URL` must be a fixed address. A Cloudflare **Quick Tunnel** (`baslat.bat`) gets a new
+  `trycloudflare.com` address at every start, so links in e-mails would stop working. Use a named tunnel
+  with your own hostname (Cloudflare dashboard: **Zero Trust → Networks → Tunnels**).
+- Users confirm their address at `/account/courses` before they get any notification; changing the
+  address requires a new confirmation.
+- E-mail addresses and note titles pass through the relay. Name it in the privacy notice (it may store
+  data outside Turkey; see the KVKK checklist item).
+- Replies to `MAIL_FROM` go nowhere unless the domain receives mail. To forward them, enable Cloudflare
+  **Email Routing** for the domain.
 
 ## Backup and restore
 
@@ -308,7 +383,10 @@ The visible name and number on the file remain readable.
 - Student uploads are not reviewed before publication; administrators must watch for inappropriate or
   copyrighted material.
 - There is no password reset by e-mail: administrators hand out reset links.
-- E-mail addresses are not verified; administrators must check who they approve.
+- E-mail addresses are confirmed only by users who turn on course notifications; administrators must
+  still check who they approve.
+- Notification e-mails are sent by the web process, one minute apart at most; with several web
+  processes, each would send (the default runs one).
 - Very old browsers send neither `Sec-Fetch-Site` nor `Referer`, so cross-site download links cannot be
   distinguished from direct ones.
 - IPv6 addresses can change often; the per-IP limits do not fully protect against address rotation.
@@ -371,7 +449,7 @@ and checks that the app responds. It never deletes data.
 ## Production checklist
 
 - [ ] **License (AGPL):** The `SOURCE_CODE_URL` must be publicly reachable and show the same code as the running version. A private repository makes the link useless.
-- [ ] **Privacy notice (KVKK):** The [notice](app/templates/kvkk.html) is a draft. Have a legal expert review the legal basis and the retention of account data. Make sure `KVKK_CONTROLLER_NAME` and `KVKK_CONTACT_EMAIL` are set in the server's `.env`.
+- [ ] **Privacy notice (KVKK):** The [notice](app/templates/kvkk.html) is a draft. Have a legal expert review the legal basis and the retention of account data. Make sure `KVKK_CONTROLLER_NAME` and `KVKK_CONTACT_EMAIL` are set in the server's `.env`. With e-mail notifications on, name the relay service (a transfer abroad) in the notice.
 - [ ] `.env`: a new strong `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
 - [ ] HTTPS reverse proxy is in place, `FORWARDED_ALLOW_IPS` is set and real IPs appear in the logs.
 - [ ] Test accounts and documents are removed (starting with a fresh volume is easiest).
@@ -405,7 +483,7 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
 
 **İçindekiler:** [Özellikler](#özellikler) · [Teknoloji yığını](#teknoloji-yığını) ·
 [Hızlı kurulum](#hızlı-kurulum-docker) · [Kullanım](#kullanım) · [Ayarlar](#ayarlar) ·
-[Deploy](#deploy) · [Yedekleme](#yedekleme-ve-geri-yükleme) · [Saklama süresi](#saklama-süresi) ·
+[Deploy](#deploy) · [E-posta](#e-posta-bildirimleri) · [Yedekleme](#yedekleme-ve-geri-yükleme) · [Saklama süresi](#saklama-süresi) ·
 [Güvenlik](#güvenlik) · [Sınırlar](#sınırlar) · [Geliştirme](#yerel-geliştirme) ·
 [Sorun giderme](#sorun-giderme) · [Yayın öncesi](#yayın-öncesi-kontrol-listesi) · [Lisans](#lisans)
 
@@ -435,6 +513,11 @@ ya da yeniden paylaşılmasını engelleyemez (bkz. [Sınırlar](#sınırlar)). 
   sonra; kapatılan hesaplar, onlara bağlı indirme kaydı kalmayınca silinir (hepsi ayarlanabilir).
 - **Hesap yönetimi.** Kullanıcı e-postasını ve parolasını değiştirir, iki adımlı doğrulamayı açar ve hesabını
   kapatabilir. Ad soyad ve öğrenci numarası filigranda yer aldığı için değiştirilemez.
+- **E-posta ile ders bildirimi.** Kullanıcılar `/account/courses` sayfasında ders takip eder (henüz notu
+  olmayan dersler de olur); bu derslerde not paylaşılınca e-posta alır. Notlar 10 dakika toplanır, art arda
+  gelen yüklemeler tek e-postada gider. E-posta yalnızca bağlantıyla doğrulanmış adreslere, bir SMTP relay
+  üzerinden gönderilir; her e-postada tek tıkla abonelikten çıkma bağlantısı vardır. Bkz.
+  [E-posta bildirimleri](#e-posta-bildirimleri).
 - **E-postasız parola sıfırlama.** Yönetici tek kullanımlık (24 saat geçerli) bir bağlantı üretip kullanıcıya
   iletir. Son yönetici için `python -m app.cli reset-password` vardır.
 - **İki adımlı doğrulama (TOTP).** Öğrenciler için isteğe bağlı, yöneticiler için zorunlu
@@ -528,6 +611,12 @@ otomatik uygulanır.
 | `OCR_LANGUAGES` | `tur+eng` | Soruşturmada kullanılan Tesseract dilleri. |
 | `CONVERTER_SPOOL_DIR` | boş | Dönüştürücü konteynerin ortak klasörü. Compose ayarlar; boşsa web sürecinde dönüştürülür. |
 | `BACKUP_AGE_RECIPIENT` | boş | `scripts/backup.sh`'ın yedekleri şifrelediği `age` açık anahtarı. |
+| `PUBLIC_BASE_URL` | boş | Sitenin adresi, örn. `https://notlar.example.com`. E-postalardaki bağlantılar buraya gider. |
+| `SMTP_HOST` / `SMTP_PORT` | boş / `587` | SMTP relay. `SMTP_HOST`, `MAIL_FROM` ve `PUBLIC_BASE_URL` dolu olmadan e-posta gönderilmez. |
+| `SMTP_SECURITY` | `starttls` | `starttls` (587), `ssl` (465) veya `none` (yalnızca yerel deneme sunucusu). |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | boş | Relay giriş bilgileri. |
+| `MAIL_FROM` | boş | Gönderen adresi, örn. `notify@example.com`. Alan adı relay'de doğrulanmış olmalı. |
+| `NOTIFY_DELAY_MINUTES` | `10` | Yeni notlar tek e-postada gitmeden önce bu kadar dakika toplanır. |
 | `SOURCE_CODE_URL` | bu deponun adresi | Sayfa altındaki kaynak kodu bağlantısı (AGPL). |
 
 ## Deploy
@@ -597,6 +686,71 @@ CLIENT_IP_HEADER=CF-Connecting-IP
   ve tüm kullanıcılar tek bir sınırı paylaşır.
 - Cloudflare HTTPS'i sonlandırır; parolalar ve indirmeler onun sunucularından açık metin olarak geçer.
   Aydınlatma metninize bunu yazın.
+
+## E-posta bildirimleri
+
+Uygulama e-postayı bir **SMTP relay** servisine (Brevo, Resend, Amazon SES, Mailgun, okulun e-posta sunucusu
+vb.) verir, teslimatı o yapar. Ev bağlantısında kendi e-posta sunucunuzu (Postfix, Stalwart) çalıştırmak
+işe yaramaz: ev IP'leri engel listelerindedir ve servis sağlayıcılar 25. portu kapatır. Relay ayrıca
+e-postayı alan adınız adına imzalar, böylece spam'e düşmez. Brevo (ücretsiz plan: günde 300 e-posta) ve
+DNS'i Cloudflare'da olan bir alan adıyla örnek:
+
+1. Brevo hesabı açın. **Senders, domains & dedicated IPs → Domains** altında alan adınızı ekleyin
+   (`notify@example.com` için `example.com`).
+2. Brevo birkaç DNS kaydı gösterir (doğrulama kodu, DKIM, DMARC). Her birini Cloudflare panelinde
+   **DNS → Records** altına ekleyin. CNAME kayıtlarını **DNS only** (gri bulut) yapın, proxy'lemeyin:
+   proxy'lenen kayıt DKIM'i bozar. Sonra Brevo'da **Verify**'a basın.
+3. Alan adında DMARC kaydı yoksa ekleyin (TXT, ad `_dmarc`):
+   `v=DMARC1; p=none; rua=mailto:<okuduğunuz bir adres>`. Birkaç hafta sorun çıkmazsa `p=none` yerine
+   `p=quarantine` yazın.
+4. **SMTP & API → SMTP** altında bir SMTP anahtarı oluşturun. `.env` dosyasına ekleyin:
+   ```
+   PUBLIC_BASE_URL=https://notlar.example.com
+   SMTP_HOST=smtp-relay.brevo.com
+   SMTP_PORT=587
+   SMTP_USERNAME=<Brevo'nun gösterdiği SMTP login>
+   SMTP_PASSWORD=<SMTP anahtarı>
+   MAIL_FROM=notify@example.com
+   ```
+5. Uygulayın ve deneme e-postası gönderin:
+   ```bash
+   docker compose up -d
+   docker compose exec web python -m app.cli send-test-mail --to siz@example.com
+   ```
+   Gmail'de **Orijinali göster** ekranında `SPF: PASS`, `DKIM: PASS` ve `DMARC: PASS` görünmelidir.
+
+Diğer relay'ler de aynı şekilde çalışır: sunucu, port ve giriş bilgileri `SMTP_*` ayarlarına, DNS kayıtları
+Cloudflare'a girer.
+
+**Kendi e-posta sunucunuz (ör. VPS'te Stalwart).** Gönderen için bir posta kutusu açın
+(`notify@example.com`) ve onunla giriş yapın:
+
+```
+SMTP_HOST=mail.example.com
+SMTP_PORT=465
+SMTP_SECURITY=ssl
+SMTP_USERNAME=notify@example.com
+SMTP_PASSWORD=<posta kutusunun parolası>
+MAIL_FROM=notify@example.com
+```
+
+Sunucunun e-postayı Gmail ve diğerlerine kendisi teslim edebilmesi için: dışarı giden 25. port açık olmalı
+(birçok bulut sağlayıcı istenene kadar kapatır), IP'nin ters DNS (PTR) kaydı sunucunun adını göstermeli
+(Cloudflare'da değil, sağlayıcının panelinde ayarlanır), DKIM anahtarı DNS'te yayınlanmalı ve alan adının SPF
+kaydı sunucuyu içermeli (ör. `v=spf1 mx ~all`). Bunlar olmadan e-posta reddedilir veya spam'e düşer. Diğer
+yol: sunucu giden postayı bir relay'e versin (Stalwart'ta "relay host" yönlendirmesi), imzayı relay atsın.
+
+Notlar:
+
+- `PUBLIC_BASE_URL` sabit bir adres olmalı. Cloudflare **Quick Tunnel** (`baslat.bat`) her başlatmada yeni bir
+  `trycloudflare.com` adresi alır; e-postalardaki bağlantılar çalışmaz olur. Kendi alt alan adınızla adlı bir
+  tünel kullanın (Cloudflare paneli: **Zero Trust → Networks → Tunnels**).
+- Kullanıcılar bildirim almadan önce adreslerini `/account/courses` sayfasından doğrular; adres
+  değişince yeniden doğrulama gerekir.
+- E-posta adresleri ve not başlıkları relay servisinden geçer. Servisi aydınlatma metninde belirtin (veriyi
+  yurt dışında tutabilir; KVKK maddesine bakın).
+- Alan adı e-posta almıyorsa `MAIL_FROM` adresine yazılan yanıtlar kaybolur. Yönlendirmek için alan adında
+  Cloudflare **Email Routing**'i açın.
 
 ## Yedekleme ve geri yükleme
 
@@ -697,7 +851,10 @@ görünür ad ve numara ise okunmaya devam eder.
 - PDF araçlarını bilen biri yeterince uğraşırsa izleri yine de temizleyebilir.
 - Öğrenci yüklemeleri yayından önce incelenmez; uygunsuz veya telifli içeriği yönetici takip etmelidir.
 - E-posta ile parola sıfırlama yoktur; sıfırlama bağlantısını yönetici verir.
-- E-posta adresleri doğrulanmaz; onay verirken kişiyi siz kontrol edin.
+- E-posta adresini yalnızca ders bildirimini açan kullanıcılar doğrular; onay verirken kişiyi yine siz
+  kontrol edin.
+- Bildirim e-postalarını web süreci gönderir (en geç dakikada bir). Birden fazla web süreci çalışırsa her biri
+  gönderir (varsayılan kurulumda tek süreç vardır).
 - Çok eski tarayıcılar ne `Sec-Fetch-Site` ne `Referer` gönderir; bu durumda başka siteden gelen indirme
   bağlantısı ayırt edilemez.
 - IPv6 adresleri sık değişebilir; IP başına sınırlar adres değiştirmeye karşı tam koruma sağlamaz.
@@ -761,7 +918,8 @@ ve uygulamanın yanıt verdiğini kontrol eder. Veriyi silmez.
       göstermelidir. Depo private ise bağlantı çalışmaz.
 - [ ] **KVKK:** [Aydınlatma metni](app/templates/kvkk.html) taslaktır; hukuki sebepleri ve hesap bilgilerinin
       saklama süresini bir uzmana kontrol ettirin. `KVKK_CONTROLLER_NAME` ve `KVKK_CONTACT_EMAIL` sunucudaki
-      `.env` dosyasında dolu olmalı.
+      `.env` dosyasında dolu olmalı. E-posta bildirimleri açıksa relay servisi (yurt dışına aktarım) metne
+      eklenmeli.
 - [ ] `.env`: yeni ve güçlü `SECRET_KEY`, `DEBUG=false`, `COOKIE_SECURE=true`.
 - [ ] HTTPS ters vekil kuruldu, `FORWARDED_ALLOW_IPS` ayarlandı ve gerçek IP görünüyor.
 - [ ] Deneme hesapları ve dokümanları temizlendi (temiz bir volume ile başlamak en kolayı).

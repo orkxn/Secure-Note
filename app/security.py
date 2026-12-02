@@ -223,12 +223,17 @@ def load_session(request: Request, db: Session = Depends(get_db)) -> None:
 # --- CSRF --------------------------------------------------------------------
 
 CSRF_FIELD = "csrf_token"
+CSRF_EXEMPT_PREFIX = "/unsubscribe/"
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 
 
 async def csrf_protect(request: Request, _: None = Depends(load_session)) -> None:
     """App-wide dependency, so no POST endpoint can forget the check."""
     if request.method in _SAFE_METHODS:
+        return
+    # Unsubscribe links in e-mails: mail programs post to them without a form (RFC 8058).
+    # The secret token in the path proves the request may act; a forged one changes nothing.
+    if request.url.path.startswith(CSRF_EXEMPT_PREFIX):
         return
     form = await request.form()
     sent = form.get(CSRF_FIELD)
@@ -385,6 +390,8 @@ upload_limiter = RateLimiter(limit=20, window_seconds=60 * 60)
 
 # Wrong two-factor codes, per user (the password was already right).
 totp_limiter = RateLimiter(limit=5, window_seconds=15 * 60)
+# Confirmation e-mails: each one costs relay quota and lands in someone's inbox.
+verify_mail_limiter = RateLimiter(limit=3, window_seconds=60 * 60)
 
 
 # --- Second login step (2FA) --------------------------------------------------

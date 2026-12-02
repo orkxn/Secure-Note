@@ -7,7 +7,16 @@ from datetime import timedelta
 from sqlalchemy import delete, exists, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Document, Download, PasswordReset, User, UserStatus, utcnow
+from app.models import (
+    CourseSubscription,
+    Document,
+    Download,
+    Notification,
+    PasswordReset,
+    User,
+    UserStatus,
+    utcnow,
+)
 from app.security import end_all_sessions
 
 RESET_LINK_LIFETIME = timedelta(hours=24)
@@ -48,7 +57,8 @@ def find_reset(db: Session, token: str) -> PasswordReset | None:
 def close_account(db: Session, user: User) -> None:
     """Close an account at once. Caller commits.
 
-    Login data (e-mail, password, 2FA) is wiped and the account can no longer be used.
+    Login data (e-mail, password, 2FA) and followed courses are wiped and the account can no
+    longer be used.
     Name and student number stay only while download records still refer to the account
     (they are evidence for RETENTION_DAYS); `purge_closed_accounts` deletes the row after that.
     """
@@ -61,6 +71,9 @@ def close_account(db: Session, user: User) -> None:
     user.totp_last_step = None
     end_all_sessions(db, user.id)
     db.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    user.email_verified_at = None
+    db.execute(delete(CourseSubscription).where(CourseSubscription.user_id == user.id))
+    db.execute(delete(Notification).where(Notification.user_id == user.id))
     # Their name is no longer shown on notes they shared.
     db.execute(update(Document).where(Document.uploaded_by == user.id).values(show_uploader=False))
 

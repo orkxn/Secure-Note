@@ -18,6 +18,7 @@ from app.library import (
     set_text_fields,
 )
 from app.models import Document, User
+from app.notifications import note_published
 from app.security import require_active_user, upload_limiter
 from app.templating import templates
 
@@ -198,6 +199,7 @@ def edit(
         document.show_uploader = bool(show_name)
     audit.record(db, request, "document.edit", target_document=document, detail=title)
     db.commit()
+    note_published(db, document)  # followers of a new course hear about it
     edited_for_someone = user.is_admin and document.uploaded_by != user.id
     target = "/admin/documents" if edited_for_someone else "/my-notes"
     return RedirectResponse(target, status_code=303)
@@ -246,4 +248,5 @@ def republish(
     audit.record(db, request, "document.republish", target_document=document,
                  detail=document.title)
     db.commit()
+    note_published(db, document)
     return RedirectResponse("/my-notes", status_code=303)
