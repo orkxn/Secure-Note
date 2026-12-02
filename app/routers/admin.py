@@ -17,6 +17,7 @@ from app.downloads import DOWNLOAD_LIMIT_PER_HOUR, bulk_download_user_ids
 from app.investigate import INVESTIGATE_EXTENSIONS, analyze_pdf, match_users
 from app.library import display_filename
 from app.models import AuditEvent, Document, Download, User, UserStatus
+from app.notifications import note_published
 from app.pdfjobs import PdfWorkerError, heavy_pool
 from app.security import end_all_sessions, normalize_email, require_admin
 from app.templating import templates
@@ -224,6 +225,8 @@ def _set_document_active(request: Request, db: Session, document_id: int, active
         detail=document.title,
     )
     db.commit()
+    if active:
+        note_published(db, document)
     return RedirectResponse("/admin/documents", status_code=303)
 
 

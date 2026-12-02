@@ -3,7 +3,16 @@
 import enum
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Integer, String, Text, false
+from sqlalchemy import (
+    Boolean,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime
@@ -61,6 +70,9 @@ class User(Base):
     totp_pending: Mapped[str | None] = mapped_column(String(64))
     # Last accepted time step, so one code cannot be used twice.
     totp_last_step: Mapped[int | None] = mapped_column(Integer)
+    # Set when the owner opened a confirmation link sent to `email`; cleared when it changes.
+    # Notification e-mails go to confirmed addresses only.
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
     downloads: Mapped[list["Download"]] = relationship(back_populates="user")
 
@@ -79,6 +91,10 @@ class User(Base):
     @property
     def has_2fa(self) -> bool:
         return self.totp_secret is not None
+
+    @property
+    def email_verified(self) -> bool:
+        return self.email_verified_at is not None
 
     def __repr__(self) -> str:
         return f"<User id={self.id} email={self.email!r} role={self.role} status={self.status}>"
@@ -188,3 +204,38 @@ class AuditEvent(Base):
     actor: Mapped[User | None] = relationship(foreign_keys=[actor_id])
     target_user: Mapped[User | None] = relationship(foreign_keys=[target_user_id])
     target_document: Mapped[Document | None] = relationship()
+
+
+class CourseSubscription(Base):
+    """A course a user follows: they are e-mailed when a note is published in it."""
+
+    __tablename__ = "course_subscriptions"
+    __table_args__ = (UniqueConstraint("user_id", "course_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Grouping key (app/courses.py); `course` is the spelling shown when no note exists yet.
+    course_key: Mapped[str] = mapped_column(String(100), index=True)
+    course: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Notification(Base):
+    """A note a user is to be told about (outbox). One row per user and note, ever, so nobody
+    hears about the same note twice. `sent_at` stays empty until the e-mail went out."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("user_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    # Failed delivery attempts; after a few the row is given up (sent_at stays empty).
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    user: Mapped[User] = relationship()
+    document: Mapped[Document] = relationship()

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Ders takibi · {{ app_name }}{% endblock %}
+{% block content %}
+  <h1>Ders takibi</h1>
+  {% if message %}<p class="success" role="status">{{ message }}</p>{% endif %}
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+  <p class="muted">Takip ettiğiniz derslerde yeni bir not paylaşıldığında size e-posta gönderilir.
+    Kısa sürede birden fazla not gelirse hepsi tek e-postada toplanır.</p>
+
+  {% if not mail_enabled %}
+    <p class="notice">E-posta bildirimleri bu sunucuda henüz açılmadı. Derslerinizi şimdiden seçebilirsiniz;
+      bildirimler açıldığında e-posta adresinizi doğrulamanız istenecek.</p>
+  {% elif current_user.email_verified %}
+    <p class="success">Bildirimler <strong>{{ current_user.email }}</strong> adresine gönderilir.
+      Adresi <a href="/account">Hesabım</a> sayfasından değiştirebilirsiniz.</p>
+  {% else %}
+    <form method="post" action="/account/verify-email" class="card wide">
+      {% include "_csrf.html" %}
+      <p class="notice">Bildirim alabilmek için <strong>{{ current_user.email }}</strong> adresinin size ait
+        olduğunu doğrulayın. Adres doğrulanana kadar e-posta gönderilmez.</p>
+      <button type="submit">Doğrulama e-postası gönder</button>
+    </form>
+  {% endif %}
+
+  <h2>Dersler</h2>
+  <form method="post" action="/account/courses" class="card wide">
+    {% include "_csrf.html" %}
+    {% if choices %}
+      <fieldset class="course-choices">
+        <legend class="hint">En fazla {{ max_subscriptions }} ders seçebilirsiniz.</legend>
+        {% for choice in choices %}
+          <label class="check">
+            <input type="checkbox" name="course" value="{{ choice.key }}"{% if choice.followed %} checked{% endif %}>
+            <span>{{ choice.label }}</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+    {% else %}
+      <p class="muted">Henüz not paylaşılan bir ders yok.</p>
+    {% endif %}
+    <label><span>Listede olmayan bir ders <span class="hint">(isteğe bağlı)</span></span>
+      <input type="text" name="other" value="{{ other }}" maxlength="100" list="course-list" placeholder="Örn. CENG 383">
+      <span class="hint">Henüz notu olmayan bir dersi de takip edebilirsiniz. "CENG383" ile "CENG 383" aynı ders sayılır.</span>
+    </label>
+    <datalist id="course-list">{% for c in course_options %}<option value="{{ c }}">{% endfor %}</datalist>
+    <button type="submit">Kaydet</button>
+  </form>
+{% endblock %}

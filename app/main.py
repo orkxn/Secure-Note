@@ -18,9 +18,10 @@ from app.config import get_settings
 from app.db import get_db
 from app.headers import apply_security_headers
 from app.limits import BodySizeLimitMiddleware
+from app.notifications import send_periodically
 from app.pdfjobs import download_pool, heavy_pool
 from app.retention import purge_periodically
-from app.routers import account, admin, auth, documents, uploads
+from app.routers import account, admin, auth, documents, notifications, uploads
 from app.security import (
     CSRF_SEED_COOKIE,
     LoginRequired,
@@ -37,11 +38,12 @@ logger = logging.getLogger("uvicorn.error")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings.ensure_storage_dirs()
-    purge_task = asyncio.create_task(purge_periodically())
+    tasks = [asyncio.create_task(purge_periodically()), asyncio.create_task(send_periodically())]
     yield
-    purge_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await purge_task
+    for task in tasks:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
     download_pool.shutdown()
     heavy_pool.shutdown()
 
@@ -130,6 +132,7 @@ app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(uploads.router)
 app.include_router(account.router)
+app.include_router(notifications.router)
 app.include_router(admin.router)
 
 

@@ -2,8 +2,10 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PLACEHOLDER_SECRETS = {"change-me", "changeme", "secret"}
@@ -61,6 +63,23 @@ class Settings(BaseSettings):
     # Word/PowerPoint files are converted there instead of in the web container.
     converter_spool_dir: Path | None = None
 
+    # Address of the site as visitors reach it, e.g. https://notlar.example.com. Links in
+    # e-mails are built from it, so e-mail stays off without it.
+    public_base_url: str | None = None
+
+    # Outgoing e-mail (course notifications, address confirmation) through an SMTP relay.
+    # E-mail is sent only when smtp_host, mail_from and public_base_url are all set.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, lt=65536)
+    # starttls: port 587; ssl: port 465 (TLS from the start); none: only for a local test server.
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str | None = None
+    # New notes are collected this long before an e-mail goes out, so several uploads arrive
+    # in one message and a note taken down right away is never announced.
+    notify_delay_minutes: int = Field(default=10, ge=0)
+
     # AGPL-3.0 section 13: users of the site must be offered the source of the running version.
     source_code_url: str = "https://github.com/orkxn/Secure-Note"
 
@@ -70,6 +89,32 @@ class Settings(BaseSettings):
         if value.strip().lower() in _PLACEHOLDER_SECRETS:
             raise ValueError("SECRET_KEY must be replaced with a long random value")
         return value
+
+    @field_validator("public_base_url", "smtp_host", "smtp_username", "mail_from", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value):
+        # `SMTP_HOST=` in .env means "not set", not an empty host name.
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _check_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().rstrip("/")
+        parts = urlsplit(value)
+        local = parts.hostname in ("localhost", "127.0.0.1")
+        if parts.scheme not in ("https", "http") or not parts.hostname or (
+            parts.scheme == "http" and not local
+        ):
+            raise ValueError("PUBLIC_BASE_URL must look like https://notlar.example.com")
+        if parts.path or parts.query or parts.fragment:
+            raise ValueError("PUBLIC_BASE_URL must not contain a path")
+        return value
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.smtp_host and self.mail_from and self.public_base_url)
 
     @property
     def originals_dir(self) -> Path:

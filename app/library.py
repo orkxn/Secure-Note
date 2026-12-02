@@ -19,6 +19,7 @@ from app.converter import (
 )
 from app.courses import course_key, fold, normalize_course, search_text
 from app.models import Document, User, utcnow
+from app.notifications import note_published
 from app.pdfjobs import heavy_pool
 from app.watermark import Person, WatermarkError, prepare_master
 
@@ -180,4 +181,5 @@ def add_document(
         for relative in (original_path, master_path):
             stored_path(relative).unlink(missing_ok=True)
         raise
+    note_published(db, document)
     return document

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Bildirimlerden çık · {{ app_name }}{% endblock %}
+{% block content %}
+  <div class="auth">
+  <h1>Bildirimlerden çık</h1>
+  {% if not valid %}
+    <p class="alert" role="alert">Bu bağlantı geçersiz. Bildirimleri giriş yaptıktan sonra
+      <a href="/account/courses">Ders takibi</a> sayfasından kapatabilirsiniz.</p>
+  {% elif done %}
+    <p class="success" role="status">Tüm ders bildirimlerinden çıktınız; artık e-posta almayacaksınız.
+      İsterseniz <a href="/account/courses">Ders takibi</a> sayfasından dersleri yeniden seçebilirsiniz.</p>
+  {% else %}
+    <form method="post" class="card">
+      <p>Takip ettiğiniz tüm dersler listenizden kaldırılır ve artık yeni not e-postası almazsınız.</p>
+      <button type="submit">Bildirimlerden çık</button>
+    </form>
+  {% endif %}
+  </div>
+{% endblock %}

@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from app import mailer
 from app.codes import generate_code
 from app.config import get_settings
 from app.db import SessionLocal
@@ -207,6 +208,35 @@ def _cmd_backup_db(args: argparse.Namespace) -> None:
     print(f"Veritabanı yedeği: {Path(args.target).resolve()}")
 
 
+def send_test_mail(to: str) -> None:
+    settings = get_settings()
+    missing = [
+        name
+        for name, value in (
+            ("SMTP_HOST", settings.smtp_host),
+            ("MAIL_FROM", settings.mail_from),
+            ("PUBLIC_BASE_URL", settings.public_base_url),
+        )
+        if not value
+    ]
+    if missing:
+        raise CLIError("Eksik ayar: " + ", ".join(missing))
+    body = (
+        f"{settings.app_name} e-posta ayarları çalışıyor.\n\n"
+        f"Gönderen: {settings.mail_from}\nSunucu: {settings.smtp_host}:{settings.smtp_port}\n"
+        f"Site: {settings.public_base_url}\n"
+    )
+    try:
+        mailer.send(to, "Deneme e-postası", body)
+    except mailer.MailError as exc:
+        raise CLIError(f"E-posta gönderilemedi: {exc}") from exc
+
+
+def _cmd_send_test_mail(args: argparse.Namespace) -> None:
+    send_test_mail(args.to)
+    print(f"Gönderildi: {args.to}. Gelen kutusunu ve spam klasörünü kontrol edin.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -237,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     p_backup = sub.add_parser("backup-db", help="Çalışırken tutarlı veritabanı yedeği alır")
     p_backup.add_argument("target", help="Yedek dosyası (yeni)")
     p_backup.set_defaults(func=_cmd_backup_db)
+
+    p_mail = sub.add_parser("send-test-mail", help="SMTP ayarlarını deneme e-postasıyla sınar")
+    p_mail.add_argument("--to", required=True, help="Alıcı adresi")
+    p_mail.set_defaults(func=_cmd_send_test_mail)
 
     args = parser.parse_args(argv)
     try:

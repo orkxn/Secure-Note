@@ -51,7 +51,16 @@ Document
 Download
   id, code (unique, indeksli), user_id, document_id,
   created_at, ip_address, user_agent
+
+CourseSubscription  (takip edilen ders)
+  id, user_id, course_key, course (gösterilen yazım), created_at; (user_id, course_key) unique
+
+Notification  (e-posta kuyruğu)
+  id, user_id, document_id, created_at, sent_at, attempts; (user_id, document_id) unique
 ```
+
+`User.email_verified_at`: adres bağlantıyla doğrulanınca dolar, adres değişince boşalır. Bildirim
+yalnızca doğrulanmış adreslere gider.
 
 ## 6. İndirme kodu
 
@@ -95,6 +104,8 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - `GET/POST /account`: Profil ve parola değiştirme, iki adımlı doğrulama (`/account/2fa`), hesabı kapatma (`/account/close`)
 - `GET/POST /login/2fa`: Parolası doğru girilen ve 2FA'sı açık kullanıcıdan kod istenir
 - `GET/POST /reset/{token}`: Yöneticinin ürettiği tek kullanımlık bağlantıyla yeni parola
+- `GET/POST /account/courses`: Ders takibi (not olan dersler + elle yazılan ders, en fazla 30). `POST /account/verify-email` doğrulama e-postası gönderir (saatte 3), `GET /verify-email/{token}` adresi doğrular (48 saat geçerli, adres değişince geçersiz).
+- `GET/POST /unsubscribe/{token}`: E-postadaki bağlantı; tüm takipleri siler. POST, e-posta programlarının tek tık isteği (RFC 8058) için CSRF'ten muaftır; imzalı token yetkiyi kanıtlar.
 - `GET/POST /upload`: Not yükle (admin de bunu kullanır). Not hemen yayınlanır.
 - `GET /my-notes`: Kendi yüklediği notlar ve yayın durumları
 - `GET/POST /documents/{id}/edit`: Not bilgilerini düzenleme (yükleyen veya admin; dosya değiştirilemez)
@@ -108,6 +119,13 @@ Not: Fiziksel çıktıya ve taramaya dayanıklı gelişmiş teknikler (harf/sat�
 - `GET/POST /admin/investigate`: Sızıntı soruşturması:
   - (a) Kodu elle gir → kim, ne zaman, hangi dosya
   - (b) Sızan PDF'i, ekran görüntüsünü veya fotoğrafı yükle → metadata ve tüm sayfa metninden `DL-XXXXX-XXXXX` desenini düzenli ifadeyle ara → bulunan kod(lar)ı eşleştir ve sonucu göster. Metni olmayan sayfalar ve görseller OCR ile okunur (düz ve ±45° döndürülmüş, kontrastı artırılmış). OCR'ın okuduğu kod kayıtlarda yoksa en fazla 2 karakter farklı kayıtlı kodlar önerilir. Kod bulunamazsa filigran satırlarında adı veya öğrenci numarası geçen hesaplar önerilir ve çıkarılan metnin ilgili kısmı gösterilir.
+
+### Ders bildirimleri
+
+- Not yayınlanınca (yükleme, yeniden yayınlama, admin'in yayına alması, dersin değiştirilmesi) dersi takip eden, aktif ve adresi doğrulanmış kullanıcılar için `Notification` satırı eklenir; yükleyenin kendisi hariç. Her kullanıcı bir notu en fazla bir kez duyar.
+- Web sürecindeki döngü dakikada bir çalışır: en eski bekleyen satırı `NOTIFY_DELAY_MINUTES`'tan eski olan her kullanıcıya bütün bekleyen notları tek e-postada gönderir. Gönderim anında not kaldırılmışsa, ders bırakılmışsa veya hesap pasifse satır silinir.
+- E-posta SMTP relay ile gider (`app/mailer.py`); başarısız gönderim 5 kez denenir. Her e-postada `List-Unsubscribe` ve `List-Unsubscribe-Post` başlıkları vardır.
+- `SMTP_HOST`, `MAIL_FROM` ve `PUBLIC_BASE_URL` dolu değilse kuyruğa hiçbir şey eklenmez.
 
 ### Kullanıcı yüklemeleri
 

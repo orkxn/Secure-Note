@@ -87,7 +87,9 @@ def change_email(
     unavailable = "Bu e-posta adresi kullanılamıyor."
     if db.scalar(select(User.id).where(User.email == email, User.id != user.id)) is not None:
         return _page(request, 400, error=unavailable)
-    user.email = email
+    if email != user.email:
+        user.email = email
+        user.email_verified_at = None  # notifications wait until the new address is confirmed
     try:
         db.commit()
     except IntegrityError:

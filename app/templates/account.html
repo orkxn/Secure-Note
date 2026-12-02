@@ -13,6 +13,9 @@
   <h2>E-posta</h2>
   <form method="post" action="/account/email" class="card">
     {% include "_csrf.html" %}
+    <p class="hint">{% if current_user.email_verified %}Adres doğrulandı.{% else %}Adres doğrulanmadı.{% endif %}
+      Ders bildirimleri doğrulanmış adrese gönderilir (<a href="/account/courses">Ders takibi</a>).
+      Adresi değiştirirseniz yeniden doğrulamanız gerekir.</p>
     <label>E-posta
       <input type="email" name="email" value="{{ current_user.email }}" required maxlength="255" autocomplete="email">
     </label>

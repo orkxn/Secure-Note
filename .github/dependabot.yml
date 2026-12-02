@@ -8,6 +8,11 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    ignore:
+      # PyMuPDF 2.x makes onnxruntime, numpy and ten other unused packages mandatory
+      # (54 MB -> 219 MB); stay on 1.x, whose fixes still arrive (see requirements.txt).
+      - dependency-name: pymupdf
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
