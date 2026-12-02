@@ -2,8 +2,17 @@
 {% block content %}
   <div class="auth">
   <h1>Başvurunuz alındı</h1>
-  <p>Hesabınız yönetici onayından sonra kullanıma açılacak.</p>
-  <p>Daha önce kayıt olduysanız veya onay gecikirse yönetici ile iletişime geçin.</p>
+  {% if mail_enabled() %}
+    <p>E-posta adresinize bir doğrulama bağlantısı gönderdik. Bağlantıyı açarak adresinizi doğrulayın
+      (gelen kutusu ve spam klasörü); bağlantı 48 saat geçerlidir.</p>
+    <p>Adresinizi doğruladıktan sonra hesabınız yönetici onayına düşer ve onaylanınca kullanıma açılır.
+      Doğrulanmayan başvurular 7 gün sonra silinir.</p>
+    <p class="hint">Bağlantı gelmezse kayıt olduğunuz bilgilerle giriş yapmayı deneyin; bağlantı yeniden
+      gönderilir. Daha önce kayıt olduysanız e-posta gönderilmez.</p>
+  {% else %}
+    <p>Hesabınız yönetici onayından sonra kullanıma açılacak.</p>
+    <p>Daha önce kayıt olduysanız veya onay gecikirse yönetici ile iletişime geçin.</p>
+  {% endif %}
   <p><a href="/login">Giriş sayfası</a></p>
   </div>
 {% endblock %}

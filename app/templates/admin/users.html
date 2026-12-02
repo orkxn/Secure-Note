@@ -31,7 +31,8 @@
         <tr>
           <td>{{ u.full_name }}
             {% if u.id in flagged %}<a class="badge blocked" href="/admin/downloads?user_id={{ u.id }}">Toplu indirme</a>{% endif %}</td>
-          <td>{{ "-" if u.is_closed else u.email }}</td>
+          <td>{{ "-" if u.is_closed else u.email }}{% if needs_verification(u) %}
+            <span class="badge pending" title="Kullanıcı kayıt e-postasındaki bağlantıyı henüz açmadı">Doğrulanmadı</span>{% endif %}</td>
           <td>{{ u.student_no or "-" }}</td>
           <td>{{ "Admin" if u.is_admin else "Kullanıcı" }}{% if u.has_2fa %} <span class="hint" title="İki adımlı doğrulama açık">· 2FA</span>{% endif %}</td>
           <td>{% if u.is_closed %}<span class="badge blocked">Kapatıldı</span>
@@ -42,7 +43,7 @@
             {% if u.status != "active" %}
               <form method="post" action="/admin/users/{{ u.id }}/approve">
                 {% include "_csrf.html" %}
-                <button type="submit">{{ "Onayla" if u.status == "pending" else "Engeli kaldır" }}</button>
+                <button type="submit"{% if needs_verification(u) %} disabled title="Önce e-posta adresi doğrulanmalı"{% endif %}>{{ "Onayla" if u.status == "pending" else "Engeli kaldır" }}</button>
               </form>
             {% endif %}
             {% if u.status != "blocked" and u.id != current_user.id %}

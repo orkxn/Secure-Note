@@ -31,19 +31,6 @@ def storage(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def outbox(monkeypatch):
-    """Mail is configured; messages are collected here instead of being sent."""
-    settings = get_settings()
-    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
-    monkeypatch.setattr(settings, "mail_from", "notify@example.com")
-    monkeypatch.setattr(settings, "public_base_url", BASE)
-    monkeypatch.setattr(settings, "notify_delay_minutes", 10)
-    sent = []
-    monkeypatch.setattr(mailer, "deliver", sent.append)
-    return sent
-
-
-@pytest.fixture
 def follower(make_user, db):
     user = make_user("takipci@example.com", full_name="Deniz Kaya", email_verified_at=utcnow())
     db.add(CourseSubscription(user_id=user.id, course_key="ceng383", course="CENG 383"))

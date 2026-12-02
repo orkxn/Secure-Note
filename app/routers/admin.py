@@ -8,7 +8,13 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app import audit
-from app.accounts import RESET_LINK_LIFETIME, close_account, create_reset_token
+from app.accounts import (
+    RESET_LINK_LIFETIME,
+    close_account,
+    create_reset_token,
+    needs_email_verification,
+    remove_second_factors,
+)
 from app.codes import code_distance, normalize_code
 from app.config import get_settings
 from app.courses import fold
@@ -93,6 +99,7 @@ def list_users(
             "page_url": page_url,
             "pending_count": pending_count,
             "flagged": bulk_download_user_ids(db),
+            "needs_verification": needs_email_verification,
         },
     )
 
@@ -114,6 +121,12 @@ def approve_user(request: Request, user_id: int, db: Session = Depends(get_db)):
     user = _get_user(db, user_id)
     if user.is_closed:
         raise HTTPException(status_code=400, detail="Kapatılmış bir hesap yeniden açılamaz.")
+    if needs_email_verification(user):
+        raise HTTPException(
+            status_code=400,
+            detail="E-posta adresi doğrulanmadan hesap onaylanamaz. Kullanıcı, kayıttan sonra "
+            "gönderilen bağlantıyı açmalı (giriş yapmayı denerse bağlantı yeniden gönderilir).",
+        )
     user.status = UserStatus.ACTIVE
     audit.record(db, request, "user.approve", target_user=user)
     db.commit()
@@ -186,8 +199,7 @@ def reset_two_factor(request: Request, user_id: int, db: Session = Depends(get_d
     """For a user who lost their phone. They log in with the password alone afterwards."""
     user = _get_user(db, user_id)
     if user.has_2fa or user.totp_pending:
-        user.totp_secret = user.totp_pending = None
-        user.totp_last_step = None
+        remove_second_factors(user)
         end_all_sessions(db, user.id)
         audit.record(db, request, "user.2fa_reset", target_user=user)
         db.commit()

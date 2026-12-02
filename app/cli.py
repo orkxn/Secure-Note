@@ -23,6 +23,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app import mailer
+from app.accounts import remove_second_factors
 from app.codes import generate_code
 from app.config import get_settings
 from app.db import SessionLocal
@@ -164,8 +165,7 @@ def reset_password(db: Session, email: str, password: str) -> User:
 
 def disable_2fa(db: Session, email: str) -> User:
     user = _find_user(db, email)
-    user.totp_secret = user.totp_pending = None
-    user.totp_last_step = None
+    remove_second_factors(user)
     end_all_sessions(db, user.id)
     db.commit()
     return user
@@ -235,6 +235,8 @@ def send_test_mail(to: str) -> None:
 def _cmd_send_test_mail(args: argparse.Namespace) -> None:
     send_test_mail(args.to)
     print(f"Gönderildi: {args.to}. Gelen kutusunu ve spam klasörünü kontrol edin.")
+    limit = get_settings().mail_daily_limit
+    print(f"Bugün gönderilen e-posta: {mailer.sent_today()}" + (f" / {limit}" if limit else ""))
 
 
 def main(argv: list[str] | None = None) -> int:

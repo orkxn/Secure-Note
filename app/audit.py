@@ -27,6 +27,7 @@ ACTIONS = {
     "account.close": "Hesap kapatıldı (kullanıcı)",
     "account.password_changed": "Parola değiştirildi",
     "account.password_reset": "Parola sıfırlama bağlantısıyla değiştirildi",
+    "account.reset_mail": "Parola sıfırlama e-postası gönderildi",
     "account.2fa_enabled": "İki adımlı doğrulama açıldı",
     "account.2fa_disabled": "İki adımlı doğrulama kapatıldı",
     "login.locked": "Çok fazla hatalı giriş (geçici kilit)",

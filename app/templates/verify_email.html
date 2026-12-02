@@ -3,12 +3,17 @@
 {% block content %}
   <div class="auth">
   <h1>E-posta doğrulama</h1>
-  {% if valid %}
+  {% if valid and pending %}
+    <p class="success" role="status">E-posta adresiniz doğrulandı. Hesabınız yönetici onayından sonra
+      kullanıma açılacak.</p>
+    <p><a href="/login">Giriş sayfası</a></p>
+  {% elif valid %}
     <p class="success" role="status">E-posta adresiniz doğrulandı. Takip ettiğiniz derslerde yeni not
       paylaşıldığında e-posta alacaksınız.</p>
     <p><a href="/account/courses">Takip ettiğim dersler</a></p>
   {% else %}
-    <p class="alert" role="alert">Bu bağlantı geçersiz veya süresi dolmuş. Ders takibi sayfasından yeni bir
+    <p class="alert" role="alert">Bu bağlantı geçersiz veya süresi dolmuş. Hesabınız henüz onaylanmadıysa
+      giriş yapmayı deneyin, yeni bağlantı gönderilir; onaylandıysa Ders takibi sayfasından yeni bir
       doğrulama e-postası isteyin.</p>
     <p><a href="/account/courses">Ders takibi</a></p>
   {% endif %}

@@ -230,3 +230,4 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface)
 /* Course follow list (account_courses.html) */
 .course-choices { border: 0; padding: 0; margin: 0; display: grid; gap: 0.5rem 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
 .course-choices legend { padding: 0; margin-bottom: 0.5rem; }
+.card .form-link { align-self: center; font-size: 0.9rem; }

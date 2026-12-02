@@ -16,9 +16,12 @@
       <input type="password" name="password" required maxlength="128" autocomplete="current-password">
     </label>
     <button type="submit">Giriş yap</button>
+    {% if mail_enabled() %}<a class="form-link" href="/forgot-password">Şifremi unuttum</a>{% endif %}
   </form>
   <p>Hesabınız yok mu? <a href="/register">Kayıt olun</a>.</p>
+  {% if not mail_enabled() %}
   <p class="hint">Parolanızı unuttuysanız yöneticiye başvurun; size tek kullanımlık bir
     sıfırlama bağlantısı verir.</p>
+  {% endif %}
   </div>
 {% endblock %}

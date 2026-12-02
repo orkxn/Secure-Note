@@ -294,6 +294,12 @@ def send_due(db: Session, now: datetime | None = None) -> int:
         for row in rows:
             if row not in keep:
                 db.delete(row)
+        if keep and not mailer.bulk_allowed():
+            db.commit()
+            logger.warning(
+                "notifications: daily e-mail limit reached, the rest go out tomorrow"
+            )
+            break
         if keep:
             subject, body = _digest(user, [row.document for row in keep], labels)
             unsubscribe = _url("/unsubscribe/" + unsubscribe_token(user))
@@ -307,7 +313,14 @@ def send_due(db: Session, now: datetime | None = None) -> int:
                         "List-Unsubscribe": f"<{unsubscribe}>",
                         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
                     },
+                    bulk=True,
                 )
+            except mailer.MailQuotaExceeded:
+                db.commit()
+                logger.warning(
+                    "notifications: daily e-mail limit reached, the rest go out tomorrow"
+                )
+                break
             except mailer.MailError as exc:
                 for row in keep:
                     row.attempts += 1

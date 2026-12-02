@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.library import course_labels
 from app.mailer import MailError
-from app.models import User, utcnow
+from app.models import User, UserStatus, utcnow
 from app.notifications import (
     MAX_SUBSCRIPTIONS,
     SubscriptionError,
@@ -117,8 +117,12 @@ def verify_email(request: Request, token: str, db: Session = Depends(get_db)):
     if user is not None and not user.email_verified:
         user.email_verified_at = utcnow()
         db.commit()
+    pending = user is not None and user.status == UserStatus.PENDING
     return templates.TemplateResponse(
-        request, "verify_email.html", {"valid": user is not None}, status_code=200 if user else 400
+        request,
+        "verify_email.html",
+        {"valid": user is not None, "pending": pending},
+        status_code=200 if user else 400,
     )
 
 
